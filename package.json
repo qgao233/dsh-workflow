@@ -1,5 +1,5 @@
 {
-  "name": "dsh-workflow",
+  "name": "@qgao233/dsh-workflow",
   "version": "0.2.0",
   "description": "Visual workflow canvas for DSH: orchestrate sub-agents, ESM JS scripts, condition branches, loops, schedules and listeners as a node graph, with workflow definitions, instances and run history.",
   "icon": "icon.svg",
@@ -54,7 +54,7 @@
     "dsh": ">=0.2.0-rc.2"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/cordis": ">=4.0.1-rc.1 <5.0.0-0",
     "react": "^18.0.0",
     "react-dom": "^18.0.0"
   },
@@ -80,6 +80,14 @@
         "@deepseek-ai/dsh-client-ui-layout"
       ]
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/qgao233/dsh-workflow.git"
+  },
+  "homepage": "https://github.com/qgao233/dsh-workflow#readme",
+  "bugs": {
+    "url": "https://github.com/qgao233/dsh-workflow/issues"
   },
   "license": "MIT"
 }

@@ -6,7 +6,7 @@
 
 ### A visual, executable node-based workflow canvas for DeepSeek Harness
 
-Compose triggers, sub-agents, Python code, conditional branches, loops, schedules, and listens with drag-and-drop nodes, then run the complete workflow directly in DSH.
+Compose triggers, sub-agents, ESM JS scripts, conditional branches, loops, schedules, and listens with drag-and-drop nodes, then run the complete workflow directly in DSH.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](./LICENSE)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.5-3178c6.svg)
@@ -20,18 +20,18 @@ Compose triggers, sub-agents, Python code, conditional branches, loops, schedule
 
 ## Overview
 
-DSH Workflow is a visual workflow plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness). It combines agent calls, Python scripts, conditions, loops, and scheduled or listened triggers into executable flow diagrams, making it easy to build automation tasks and multi-step agent workflows.
+DSH Workflow is a visual workflow plugin for [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness). It combines agent calls, ESM JS scripts, conditions, loops, and scheduled or listened triggers into executable flow diagrams, making it easy to build automation tasks and multi-step agent workflows.
 
 ## Features
 
 - **Visual orchestration** — drag nodes, connect handles, and inspect data and execution paths directly on the canvas.
 - **Sub-agent calls** — agent nodes can inherit the current model or select a model route configured in DSH.
-- **Code nodes (Python)** — run Python on the host, feed it the upstream value and return stdout, with a full-screen code editor.
+- **Script nodes (ESM JS)** — run ESM JS on the host's own Node runtime, feed it the upstream value and return stdout, with a full-screen code editor.
 - **Flow control** — built-in If, Switch, Loop, and While nodes cover branching and iteration.
 - **Execution feedback** — nodes display their run state, and the actual path taken is highlighted.
 - **Failure policies** — Code and Agent nodes support timeouts, retry count/delay, and either stopping the branch or continuing with an empty value.
-- **Scheduled tasks** — save workflows with five-field cron expressions, inspect them in the task board, run them immediately, end, or resume them.
-- **Listen triggers** — a listen node keeps a Python process resident and fires one run per stdout line, which suits polling files, queues, or endpoints.
+- **Scheduled tasks** — save workflows with cron expressions (six fields with seconds, five fields accepted), inspect them by node in the automations panel, and open or run the instance that owns them.
+- **Listen triggers** — a listen node keeps an ESM JS process resident (host Node runtime) and fires one run per stdout line, which suits polling files, queues, or endpoints.
 - **Built-in examples** — the workflow library ships example templates; opening one and saving creates your own copy.
 - **Import and export** — save workflows as files for backup, sharing, and reuse.
 - **Built-in documentation** — the help panel explains the execution model, node fields, connection rules, and complete examples.
@@ -43,17 +43,17 @@ state colours, node-kind colours, syntax highlighting and shadows are all derive
 host's `--dsw-alias-*` theme tokens, and typography is inherited, so it matches the shell in
 light, dark and custom themes and repaints live on a theme change.
 
-### Node properties
+### Node summary
 
-Select a node to configure its label, model, prompt, timeout, and failure policy in the right-hand inspector.
+Select a node and the right-hand panel shows its read-only summary: type, status, language (ESM JS), code, timeout and failure policy; fields are edited inline on the node card.
 
-![Node properties inspector](./docs/images/node-inspector.png)
+![Node summary panel](./docs/images/node-inspector.png)
 
-### Scheduled tasks and listens
+### Automations
 
-The scheduled-task board displays cron plans, previous trigger times, and latest run results, plus the logs and events of listener processes, with actions to run once, end, resume, or delete a task.
+The automations page lists schedule and listen nodes by node across workflow instances, showing the owning workflow and instance, the cron expression or listener config, and the run state, with filters for workflow, instance, node state and run state; the right-hand workbench can open the instance or run it directly.
 
-![Scheduled task board](./docs/images/scheduled-tasks.png)
+![Automations panel](./docs/images/scheduled-tasks.png)
 
 ## Quick start
 
@@ -63,7 +63,7 @@ This version targets **DSH 0.2.x** (`engines.dsh` in `package.json` requires `>=
 
 | Capability | Uses | Note |
 | --- | --- | --- |
-| Code nodes | a host Python subprocess (`python -u -c`) | upstream input arrives in `DSH_INPUT`, stdout is the node result; `python → python3 → py` are probed in order |
+| Script nodes | a host Node subprocess (`node --input-type=module -e`) | upstream input arrives in `DSH_INPUT`, stdout is the node result; no extra interpreter needs to be installed |
 | Agent nodes | `ctx.subagents.startActivation` | `subagents.start()` was removed; the child's result comes back with `delivery: 'caller'` |
 | Model dropdown | `ctx.llm.listProviders()` / `listModels()` | `listProviders()` is synchronous in 0.2.x |
 | Sidebar entry and canvas | the `main` + `sidebar.panellist` slots | no shell DOM or class names are read any more (`sidebarCol` / `logoRow` no longer exist) |
@@ -72,7 +72,7 @@ The minimum host version is declared in `package.json` under `engines.dsh`.
 
 ### Installation
 
-Install from a local directory or from Git until the package is published to npm:
+Install from a local directory or from Git (the package is `@qgao233/dsh-workflow`; once it is published to npm, `dsh plugin --profile <profile> add @qgao233/dsh-workflow` works as well):
 
 ```sh
 dsh plugin --profile <profile> add /path/to/dsh-workflow
@@ -91,10 +91,10 @@ central column.
 
 On activation the plugin writes a capability snapshot to
 `$DSH_HOME/dsh-workflow/health.json`; `selfTest.ok` records whether a real
-**Python** execution succeeded (`selfTest.python` carries the interpreter version) and
-`revision` is the loaded plugin build. The same report is served by
-`GET /dsh-workflow/health`. Check it first when a Code node reports a missing Python
-interpreter.
+**ESM JS** execution succeeded (`selfTest.value.node` carries the host Node version),
+`services.script` records the script runtime and its hard timeout, and `revision` is the
+loaded plugin build. The same report is served by `GET /dsh-workflow/health`. Check it
+first when a script node reports an error.
 
 ### Basic usage
 
@@ -150,7 +150,7 @@ A scheduled task does not poll "does the current minute match the cron?". It per
 
 ### Listen triggers
 
-A listen node keeps a Python process resident; **one stdout line is one event**, and each event
+A listen node keeps an ESM JS process resident (host Node runtime); **one stdout line is one event**, and each event
 runs the whole flow:
 
 - Lines starting with `[ready]` only record state and never fire.
@@ -166,10 +166,10 @@ runs the whole flow:
 | Node | Purpose |
 | --- | --- |
 | **Trigger** | Starts the workflow and passes its content downstream. |
-| **Schedule** | Runs the complete workflow using a five-field cron expression. |
-| **Listen** | Keeps a Python process resident; one stdout line fires one run. |
+| **Schedule** | Runs the complete workflow using a cron expression (six fields with seconds, five fields accepted). |
+| **Listen** | Keeps an ESM JS process resident (host Node runtime); one stdout line fires one run. |
 | **Agent** | Calls a DSH sub-agent using the inherited model or a selected model route. |
-| **Code** | Runs Python on the host, reads upstream input (`DSH_INPUT`) and returns stdout. |
+| **Code** (script) | Runs ESM JS on the host Node runtime, reads upstream input (`DSH_INPUT`) and returns stdout. |
 | **If** | Routes the workflow to `true` or `false` based on a truthy condition. |
 | **Switch** | Matches a value against cases and falls back to `default`. |
 | **Loop** | Iterates over an array or repeats N times, optionally collecting each result. |
@@ -177,23 +177,26 @@ runs the whole flow:
 | **Output** | Renders the upstream value using a `{{result}}` template. |
 | **Note** | Adds a canvas annotation and is not executed. |
 
-## Code node (Python)
+## Script node (ESM JS)
 
-Code nodes run on the host as `python -u -c <code>`. The upstream value arrives in the
-`DSH_INPUT` environment variable (non-string input is JSON-encoded first), and **stdout, with
-surrounding whitespace trimmed, is the node result**:
+Script nodes run on the host as `node --input-type=module -e <code>`; no extra interpreter
+needs to be installed, because they use the host process's own Node runtime
+(`process.execPath`). The upstream value arrives in the `DSH_INPUT` environment variable
+(non-string input is JSON-encoded first), and **stdout, with surrounding whitespace
+trimmed, is the node result**:
 
-```python
-import json, os
-
-raw = os.environ.get("DSH_INPUT", "")   # output of the upstream node
-print(json.dumps({"length": len(raw)}, ensure_ascii=False))
+```js
+const raw = process.env.DSH_INPUT ?? ''          // output of the upstream node
+console.log(JSON.stringify({ length: raw.length }))
 ```
 
+- Scripts run as ESM modules: `import` and top-level `await` work, CommonJS `require` does not.
 - A node fails only when the process exits non-zero or times out; the error text comes from
   stderr (a zero exit ignores stderr entirely).
-- The node's `timeout` (seconds) bounds a run; a 600-second hard cap applies on top.
-- The legacy `language` field is ignored — everything runs as Python.
+- The node's `timeout` (seconds) bounds a run; a 600-second hard cap applies on top, and
+  captured output is capped at 10 MB.
+- The `language` field currently accepts only `esm-js` (the default); execution does not
+  branch on it and always uses the host Node runtime.
 
 Node fields, handle names and expression syntax are documented in the in-app **📖 guide**;
 that document is the source of truth.
@@ -203,7 +206,7 @@ that document is the source of truth.
 The plugin expects the DSH host to provide these services:
 
 - `ctx.webServer` for the same-origin routes between canvas and host
-- a Python interpreter on the host PATH for Code and Listen nodes (`python → python3 → py`)
+- the host's own Node runtime for Script and Listen nodes (started via `process.execPath`; no extra interpreter is needed)
 - `ctx.agents` and `ctx.subagents` for Agent nodes (via `startActivation`)
 - `ctx.llm` for the model-route list behind the Agent node's dropdown
 

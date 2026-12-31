@@ -4,4 +4,4 @@
 
 - insert:
     - id: dsh-workflow
-      name: 'dsh-workflow'
+      name: '@qgao233/dsh-workflow'

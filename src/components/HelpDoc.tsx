@@ -403,17 +403,17 @@ export function HelpDoc({ onClose }: { onClose: () => void }) {
           </table>
           <Code>{tr("30 8 * * *      # 每天 08:30\n0 */2 * * *     # 每 2 小时整点\n0 9 * * 1-5     # 工作日 09:00")}</Code>
           <Warn>
-            {tr("不支持秒、星期英文名、")}<code>@daily</code> {tr("这类写法，分钟精度、按")}<b>{tr("宿主本地时区")}</b>{tr("匹配。调度的是「保存定时任务那一刻的快照」，")}<b>{tr("改完代码要回到这个节点重新保存一次定时")}</b>{tr("，否则到点跑的还是旧快照。")}</Warn>
+            {tr("不支持星期英文名、")}<code>@daily</code> {tr("这类写法，按")}<b>{tr("宿主本地时区")}</b>{tr("匹配。调度的是「保存定时任务那一刻的快照」，")}<b>{tr("改完代码要回到这个节点重新保存一次定时")}</b>{tr("，否则到点跑的还是旧快照。")}</Warn>
 
           <h3>{tr("6.3 监听 listen")}</h3>
           <table className="wf-helpdoc__table">
             <THead cols={[tr("字段"), tr("作用")]} />
             <tbody>
-              <tr><td><code>code</code></td><td>{tr("常驻 Python 程序；每行 stdout 触发一次流程。")}</td></tr>
+              <tr><td><code>code</code></td><td>{tr("常驻 ESM JS 进程（宿主 Node 运行时）；每行 stdout 触发一次流程。")}</td></tr>
               <tr><td><code>minIntervalMs</code></td><td>{tr("合并窗口，默认 500ms；连发事件只保留最新一条。")}</td></tr>
             </tbody>
           </table>
-          <Code>{tr("import sys, time\nprint('[ready] watching')      # 只记状态，不触发\nfor i in range(5):\n    print('event ' + str(i))   # 每一行 = 一次运行\n    sys.stdout.flush()\n    time.sleep(2)")}</Code>
+          <Code>{tr("console.log('[ready] watching')      // 只记状态，不触发\nfor (let i = 0; i < 5; i++) {\n  console.log('event ' + i)        // 每一行 = 一次运行\n  await new Promise((r) => setTimeout(r, 2000))\n}")}</Code>
           <Note title={tr("启动步骤")}>
             {tr("先")}<b>{tr("保存工作流")}</b>{tr("，再打开「定时/监听」→ 监听页启动。停止后")} <code>enabled</code> {tr("会记住，宿主重启会尝试恢复； 启动失败或进程退出会在面板里显示 error 与最近日志。")}</Note>
 
@@ -440,19 +440,17 @@ export function HelpDoc({ onClose }: { onClose: () => void }) {
               <tr><td><code>onError</code> / <code>retries</code> / <code>retryDelayMs</code></td><td>{tr("同通用字段。")}</td></tr>
             </tbody>
           </table>
-          <Code>{tr("import os, json\nraw = os.environ.get('DSH_INPUT', '')   # 上游输出\nn = len(json.loads(raw)) if raw.strip().startswith('[') else 0\nprint(json.dumps({'items': n}))         # stdout 就是节点输出")}</Code>
+          <Code>{tr("const raw = process.env.DSH_INPUT ?? ''   // 上游输出\nlet n = 0\ntry {\n  const parsed = JSON.parse(raw)\n  if (Array.isArray(parsed)) n = parsed.length\n} catch {}\nconsole.log(JSON.stringify({ items: n }))  // stdout 就是节点输出")}</Code>
           <table className="wf-helpdoc__table">
             <THead cols={[tr("细节"), tr("行为")]} />
             <tbody>
               <tr><td>{tr("输入")}</td><td>{tr("环境变量")} <code>DSH_INPUT</code>{tr("（UTF-8）；非字符串输入会先 JSON 序列化。")}</td></tr>
               <tr><td>{tr("输出")}</td><td><b>{tr("stdout 去首尾空白后整段就是节点输出")}</b>{tr("；同时按行记入日志。")}</td></tr>
               <tr><td>{tr("失败")}</td><td>{tr("进程非 0 退出或超时才算失败，报错取 stderr（没有则取退出信息）。")}<b>{tr("退出码 0 时 stderr 不影响结果")}</b>。</td></tr>
-              <tr><td>{tr("编码 / 时区")}</td><td>{tr("强制 UTF-8（")}<code>PYTHONIOENCODING</code>/<code>PYTHONUTF8</code>{tr("）；启动时会移除")} <code>TZ</code>{tr("，Python 与系统时区一致。")}</td></tr>
-              <tr><td>{tr("解释器")}</td><td>{tr("依次尝试")} <code>python</code> → <code>python3</code> → <code>py</code>{tr("；都没有则节点报错。")}</td></tr>
             </tbody>
           </table>
           <Warn>
-            {tr("只有 Python。旧文档里的")} <code>language</code> {tr("字段会被忽略，TypeScript 代码需要改写为 Python。stdout 尽量只打印结果， 乱打印会让下游拿到一坨文本。")}</Warn>
+            {tr("只有 ESM JS。旧文档里写 Python 的脚本无法执行，需要改写为 ESM JS：输入从 DSH_INPUT 读取，用 console.log 输出结果。stdout 尽量只打印结果，乱打印会让下游拿到一坨文本。")}</Warn>
 
           <h3>{tr("6.6 If 分流 if")}</h3>
           <table className="wf-helpdoc__table">
@@ -609,11 +607,11 @@ JSON.parse(result).code === 0`}</Code>
           <table className="wf-helpdoc__table">
             <THead cols={[tr("症状"), tr("常见原因")]} />
             <tbody>
-              <tr><td>{tr("代码节点报「找不到 Python」")}</td><td>{tr("宿主 PATH 里没有 python / python3 / py。")}</td></tr>
+              <tr><td>{tr("脚本节点报语法错误")}</td><td>{tr("脚本按 ESM JS 执行（")}<code>node --input-type=module -e</code>{tr("）：不能用 CommonJS 的")} <code>require</code>{tr("，旧工作流里的 Python 代码需要改写为 ESM JS。")}</td></tr>
               <tr><td>{tr("Agent 节点报服务不可用")}</td><td>{tr("宿主没有")} <code>agents</code> / <code>subagents</code> {tr("服务，或没有可用工作区。")}</td></tr>
               <tr><td>{tr("定时到点没跑")}</td><td>{tr("宿主没启动、任务被「结束」、快照不存在，或上一次还在跑。")}</td></tr>
               <tr><td>{tr("改了代码但定时还是旧行为")}</td><td>{tr("定时保存的是快照，需要重新保存定时任务。")}</td></tr>
-              <tr><td>{tr("监听启动失败")}</td><td>{tr("工作流没保存、监听代码为空、Python 起不来，看面板里的日志。")}</td></tr>
+              <tr><td>{tr("监听启动失败")}</td><td>{tr("工作流没保存、监听代码为空、脚本启动即退出（stderr 见面板日志）。")}</td></tr>
             </tbody>
           </table>
         </section>
@@ -622,27 +620,25 @@ JSON.parse(result).code === 0`}</Code>
         <section className="wf-helpdoc__section">
           <h2>{tr("12. 给 AI：生成规则与示例")}</h2>
           <Note title={tr("按这个顺序检查")}>
-            ① <code>type</code> {tr("全是")} <code>"workflow"</code>{tr("；② 节点 id 唯一、连线引用存在；③ 分支/循环的 handle 用精确字符串； ④")} <code>style</code> {tr("尺寸与节点类型一致；⑤ Python 是唯一语言；⑥ Agent 节点要预留执行工作区； ⑦ 定时任务提醒用户「保存后重新保存定时」；⑧ note 不连线。")}</Note>
+            ① <code>type</code> {tr("全是")} <code>"workflow"</code>{tr("；② 节点 id 唯一、连线引用存在；③ 分支/循环的 handle 用精确字符串； ④")} <code>style</code> {tr("尺寸与节点类型一致；⑤ 脚本语言是 ESM JS（language 写 esm-js）；⑥ Agent 节点要预留执行工作区； ⑦ 定时任务提醒用户「保存后重新保存定时」；⑧ note 不连线。")}</Note>
           <p>
             {tr("下面是一份可直接导入的完整示例：每天 08:30 抓 AI HOT 精选，交给 Agent 整理成中文简报，再输出。 AI HOT 接口匿名只读，请遵守其使用规则（个人非商业自用没问题，对外产品需先获得授权）。")}</p>
-          <h3>{tr("第 1 步：代码节点里的 Python（阅读用）")}</h3>
-          <Code>{`import json, urllib.request
-
-req = urllib.request.Request(
-    'https://aihot.news/api/v1/items?mode=selected&window=7d&limit=10',
-    headers={'User-Agent': 'aihot-api/2.0.0'},
+          <h3>{tr("第 1 步：脚本节点里的 ESM JS（阅读用）")}</h3>
+          <Code>{`const res = await fetch(
+  'https://aihot.news/api/v1/items?mode=selected&window=7d&limit=10',
+  { headers: { 'User-Agent': 'aihot-api/2.0.0' } },
 )
-with urllib.request.urlopen(req, timeout=20) as r:
-    data = json.load(r)
+const data = await res.json()
 
-for it in (data.get('items') or [])[:8]:
-    print('- ' + it.get('title', '') + '：' + it.get('summary', ''))`}</Code>
+for (const it of (data.items ?? []).slice(0, 8)) {
+  console.log('- ' + (it.title ?? '') + '：' + (it.summary ?? ''))
+}`}</Code>
           <h3>{tr("第 2 步：完整工作流 JSON（可直接导入）")}</h3>
-          <Code>{tr("{\n  \"version\": 1,\n  \"name\": \"定时 AI 热点简报\",\n  \"nodes\": [\n    { \"id\": \"s1\", \"type\": \"workflow\", \"position\": { \"x\": 20, \"y\": 200 },\n      \"data\": { \"kind\": \"schedule\", \"label\": \"每日 08:30\", \"cron\": \"0 30 8 * * *\", \"text\": \"抓取今日 AI 热点并总结\" },\n      \"style\": { \"width\": 124, \"height\": 124 } },\n    { \"id\": \"c1\", \"type\": \"workflow\", \"position\": { \"x\": 230, \"y\": 200 },\n      \"data\": { \"kind\": \"code\", \"label\": \"拉取热点\", \"language\": \"python\", \"timeout\": \"30\",\n        \"code\": \"import json, urllib.request\\nreq = urllib.request.Request('https://aihot.news/api/v1/items?mode=selected&window=7d&limit=10', headers={'User-Agent': 'aihot-api/2.0.0'})\\nwith urllib.request.urlopen(req, timeout=20) as r:\\n    data = json.load(r)\\nfor it in (data.get('items') or [])[:8]:\\n    print('- ' + it.get('title', '') + '：' + it.get('summary', ''))\" },\n      \"style\": { \"width\": 124, \"height\": 124 } },\n    { \"id\": \"a1\", \"type\": \"workflow\", \"position\": { \"x\": 450, \"y\": 200 },\n      \"data\": { \"kind\": \"agent\", \"label\": \"整理简报\", \"prompt\": \"把下面的 AI 热点整理成简洁中文简报，按重要度排序，每条只留标题和一句摘要。\", \"timeout\": \"120\" },\n      \"style\": { \"width\": 212, \"height\": 128 } },\n    { \"id\": \"o1\", \"type\": \"workflow\", \"position\": { \"x\": 730, \"y\": 200 },\n      \"data\": { \"kind\": \"output\", \"label\": \"简报\", \"template\": \"{{result}}\" },\n      \"style\": { \"width\": 124, \"height\": 124 } }\n  ],\n  \"edges\": [\n    { \"id\": \"e1\", \"source\": \"s1\", \"target\": \"c1\" },\n    { \"id\": \"e2\", \"source\": \"c1\", \"target\": \"a1\" },\n    { \"id\": \"e3\", \"source\": \"a1\", \"target\": \"o1\" }\n  ]\n}")}</Code>
+          <Code>{tr("{\n  \"version\": 1,\n  \"name\": \"定时 AI 热点简报\",\n  \"nodes\": [\n    { \"id\": \"s1\", \"type\": \"workflow\", \"position\": { \"x\": 40, \"y\": 200 },\n      \"data\": { \"kind\": \"schedule\", \"label\": \"每日 08:30\", \"cron\": \"0 30 8 * * *\", \"text\": \"抓取今日 AI 热点并总结\" },\n      \"style\": { \"width\": 264, \"height\": 240 } },\n    { \"id\": \"c1\", \"type\": \"workflow\", \"position\": { \"x\": 380, \"y\": 200 },\n      \"data\": { \"kind\": \"code\", \"label\": \"拉取热点\", \"language\": \"esm-js\", \"timeout\": \"30\",\n        \"code\": \"const url = 'https://aihot.news/api/v1/items?mode=selected&window=7d&limit=10'\\nconst res = await fetch(url, { headers: { 'User-Agent': 'aihot-api/2.0.0' } })\\nconst data = await res.json()\\nconst items = data.items || data.data || []\\nconsole.log(items.slice(0, 8).map((it) => '- ' + (it.title || '') + '：' + (it.summary || '')).join('\\\\n'))\" },\n      \"style\": { \"width\": 264, \"height\": 240 } },\n    { \"id\": \"a1\", \"type\": \"workflow\", \"position\": { \"x\": 720, \"y\": 200 },\n      \"data\": { \"kind\": \"agent\", \"label\": \"整理简报\", \"prompt\": \"把下面的 AI 热点整理成简洁中文简报，按重要度排序，每条只留标题和一句摘要。\", \"timeout\": \"120\" },\n      \"style\": { \"width\": 264, \"height\": 240 } },\n    { \"id\": \"o1\", \"type\": \"workflow\", \"position\": { \"x\": 1060, \"y\": 200 },\n      \"data\": { \"kind\": \"output\", \"label\": \"简报\", \"template\": \"{{result}}\" },\n      \"style\": { \"width\": 264, \"height\": 240 } }\n  ],\n  \"edges\": [\n    { \"id\": \"e1\", \"source\": \"s1\", \"target\": \"c1\" },\n    { \"id\": \"e2\", \"source\": \"c1\", \"target\": \"a1\" },\n    { \"id\": \"e3\", \"source\": \"a1\", \"target\": \"o1\" }\n  ]\n}")}</Code>
           <Note title={tr("导入与运行")}>
             {tr("顶栏「导入」选这个 JSON → 选好执行工作区 → ▶ 运行。定时节点需要再打开「定时/监听」保存一次，才会按点触发。 想换成别的数据源，只改代码节点即可；Agent 节点负责总结，不负责取数。")}</Note>
           <Warn>
-            {tr("示例里的 UA 只是礼貌标识，不是鉴权；请不要把别人的旧 UA、旧域名（如已经废弃的接口地址）抄进新工作流。 接口返回结构以对方文档为准，取字段时用")} <code>.get()</code> {tr("兜底，避免某天字段变动直接抛异常。")}</Warn>
+            {tr("示例里的 UA 只是礼貌标识，不是鉴权；请不要把别人的旧 UA、旧域名（如已经废弃的接口地址）抄进新工作流。 接口返回结构以对方文档为准，取字段时用")} <code>??</code> {tr("兜底，避免某天字段变动直接抛异常。")}</Warn>
         </section>
       </div>
     </div>,

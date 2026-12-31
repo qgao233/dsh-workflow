@@ -1,19 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="DSH Workflow">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#152039" />
-      <stop offset="1" stop-color="#0a1120" />
+      <stop offset="0" stop-color="#FFFFFF" />
+      <stop offset="1" stop-color="#F3F4F6" />
     </linearGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C59B5F" />
+      <stop offset="1" stop-color="#8F672E" />
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0" r="0.85">
+      <stop offset="0" stop-color="#C59B5F" stop-opacity="0.16" />
+      <stop offset="1" stop-color="#C59B5F" stop-opacity="0" />
+    </radialGradient>
+    <filter id="card" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#141417" flood-opacity="0.12" />
+    </filter>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)" stroke="#2b3d5c" stroke-width="1.5" />
-  <g fill="none" stroke="#4f8cff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)" />
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#glow)" />
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="none" stroke="#141417" stroke-opacity="0.09" stroke-width="1.2" />
+  <g fill="none" stroke="url(#line)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M22 24h6.5a3 3 0 0 1 3 3v10a3 3 0 0 0 3 3H42" />
-    <path d="M22 40h20" opacity="0.55" />
+    <path d="M22 40h20" opacity="0.35" />
   </g>
-  <g fill="#4f8cff">
-    <rect x="13" y="19" width="10" height="10" rx="3" />
-    <rect x="42" y="19" width="10" height="10" rx="3" opacity="0.45" />
-    <rect x="42" y="35" width="10" height="10" rx="3" />
+  <g filter="url(#card)">
+    <rect x="13" y="19" width="10" height="10" rx="3" fill="#FFFFFF" stroke="#141417" stroke-opacity="0.08" stroke-width="0.8" />
+    <rect x="42" y="19" width="10" height="10" rx="3" fill="#F8F8FA" stroke="#141417" stroke-opacity="0.06" stroke-width="0.8" />
+    <rect x="42" y="35" width="10" height="10" rx="3" fill="#FFFFFF" stroke="#141417" stroke-opacity="0.08" stroke-width="0.8" />
   </g>
-  <circle cx="32" cy="30" r="3.6" fill="#8fb6ff" />
+  <circle cx="32" cy="30" r="3.6" fill="#8F672E" />
 </svg>
