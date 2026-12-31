@@ -9,7 +9,7 @@ import { useMemo } from 'react'
 import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow } from '@xyflow/react'
 import type { WorkflowInstance, NodeInstanceState } from '../instance.js'
 import type { WorkflowNode } from '../model.js'
-import { WorkflowNodeView } from '../nodes/WorkflowNodeView.js'
+import { NodeDisplayContext, WorkflowNodeView } from '../nodes/WorkflowNodeView.js'
 import { FitViewOnChange } from './FitViewOnChange.js'
 
 const nodeTypes = { workflow: WorkflowNodeView }
@@ -35,9 +35,15 @@ export interface InstanceGraphViewProps {
   instance: WorkflowInstance
   selectedNodeId: string | null
   onSelectNode: (nodeId: string | null) => void
+  nodesCollapsed?: boolean
 }
 
-export function InstanceGraphView({ instance, selectedNodeId, onSelectNode }: InstanceGraphViewProps) {
+export function InstanceGraphView({
+  instance,
+  selectedNodeId,
+  onSelectNode,
+  nodesCollapsed = false,
+}: InstanceGraphViewProps) {
   const nodes = useMemo(() => {
     return (instance.definitionSnapshot.nodes as WorkflowNode[]).map((node) => {
       const state = instance.nodeStates[node.id]
@@ -71,6 +77,7 @@ export function InstanceGraphView({ instance, selectedNodeId, onSelectNode }: In
   )
 
   return (
+    <NodeDisplayContext.Provider value={{ collapsed: nodesCollapsed, editable: false }}>
     <div className="wf-canvas wf-instancegraph">
       <ReactFlow
         nodes={nodes}
@@ -108,5 +115,6 @@ export function InstanceGraphView({ instance, selectedNodeId, onSelectNode }: In
         />
       </ReactFlow>
     </div>
+    </NodeDisplayContext.Provider>
   )
 }

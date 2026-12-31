@@ -12,6 +12,8 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { overlayHost } from './overlayHost.js'
 
 /** One Workspace row plus the state of its workflow runner session. */
 export interface WorkspaceOption {
@@ -94,22 +96,53 @@ export function WorkspacePicker({
   onChange: (id: string | null, title: string | null) => void
 }) {
   const [open, setOpen] = useState(false)
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number } | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const buttonRef = useRef<HTMLButtonElement | null>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
   const selected = options.find((option) => option.id === value)
+
+  const closeMenu = (): void => {
+    setOpen(false)
+    setMenuPos(null)
+  }
+
+  const toggleMenu = (): void => {
+    if (open) {
+      closeMenu()
+      return
+    }
+    const button = buttonRef.current
+    if (button === null) return
+    const rect = button.getBoundingClientRect()
+    const width = Math.min(320, window.innerWidth - 16)
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
+    const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 280))
+    setMenuPos({ top, left, width })
+    setOpen(true)
+  }
 
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: MouseEvent): void => {
-      if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) setOpen(false)
+      const target = event.target as Node
+      if (rootRef.current?.contains(target) === true) return
+      if (menuRef.current?.contains(target) === true) return
+      closeMenu()
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') closeMenu()
     }
+    const onViewportChange = (): void => closeMenu()
     document.addEventListener('mousedown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onViewportChange)
+    window.addEventListener('scroll', onViewportChange, true)
     return () => {
       document.removeEventListener('mousedown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onViewportChange)
+      window.removeEventListener('scroll', onViewportChange, true)
     }
   }, [open])
 
@@ -119,6 +152,7 @@ export function WorkspacePicker({
   return (
     <div className="wf-ws" ref={rootRef}>
       <button
+        ref={buttonRef}
         type="button"
         className={`wf-ws__button${error !== '' ? ' wf-ws__button--error' : ''}`}
         aria-haspopup="listbox"
@@ -128,7 +162,7 @@ export function WorkspacePicker({
             ? `工作区不可用：${error}`
             : `${selected?.path ?? ''}\nAgent 节点在该工作区的运行会话下执行`
         }
-        onClick={() => setOpen((previous) => !previous)}
+        onClick={toggleMenu}
       >
         <FolderIcon />
         <span className="wf-ws__label">{label}</span>
@@ -136,42 +170,50 @@ export function WorkspacePicker({
         <ChevronIcon />
       </button>
 
-      {open && (
-        <div className="wf-ws__menu" role="listbox" aria-label="执行工作区">
-          {error !== '' && <div className="wf-ws__error">{error}</div>}
-          {options.length === 0 && <div className="wf-ws__empty">还没有工作区，先在侧边栏添加一个。</div>}
-          {options.map((option) => {
-            const active = option.id === value
-            const live = option.runner?.live === true
-            const archived = option.runner?.visible === false
-            return (
-              <button
-                key={option.id}
-                type="button"
-                role="option"
-                aria-selected={active}
-                className={`wf-ws__row${active ? ' wf-ws__row--active' : ''}`}
-                onClick={() => {
-                  onChange(option.id, option.title)
-                  setOpen(false)
-                }}
-              >
-                <span className="wf-ws__rowCheck">{active ? <CheckIcon /> : null}</span>
-                <span className="wf-ws__rowText">
-                  <span className="wf-ws__rowTitle">
-                    {option.title}
-                    {option.isDefault === true && <span className="wf-ws__badge">默认</span>}
+      {open && menuPos !== null &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="wf-ws__menu wf-ws__menu--portal"
+            role="listbox"
+            aria-label="执行工作区"
+            style={{ top: menuPos.top, left: menuPos.left, width: menuPos.width }}
+          >
+            {error !== '' && <div className="wf-ws__error">{error}</div>}
+            {options.length === 0 && <div className="wf-ws__empty">还没有工作区，先在侧边栏添加一个。</div>}
+            {options.map((option) => {
+              const active = option.id === value
+              const live = option.runner?.live === true
+              const archived = option.runner?.visible === false
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={`wf-ws__row${active ? ' wf-ws__row--active' : ''}`}
+                  onClick={() => {
+                    onChange(option.id, option.title)
+                    closeMenu()
+                  }}
+                >
+                  <span className="wf-ws__rowCheck">{active ? <CheckIcon /> : null}</span>
+                  <span className="wf-ws__rowText">
+                    <span className="wf-ws__rowTitle">
+                      {option.title}
+                      {option.isDefault === true && <span className="wf-ws__badge">默认</span>}
+                    </span>
+                    <span className="wf-ws__rowPath">{option.path ?? '（未知路径）'}</span>
                   </span>
-                  <span className="wf-ws__rowPath">{option.path ?? '（未知路径）'}</span>
-                </span>
-                <span className={`wf-ws__rowState${live ? ' wf-ws__rowState--live' : ''}`}>
-                  {live ? '运行会话已就绪' : archived ? '会话已归档' : '首次运行将创建会话'}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
+                  <span className={`wf-ws__rowState${live ? ' wf-ws__rowState--live' : ''}`}>
+                    {live ? '运行会话已就绪' : archived ? '会话已归档' : '首次运行将创建会话'}
+                  </span>
+                </button>
+              )
+            })}
+          </div>,
+          overlayHost(),
+        )}
     </div>
   )
 }

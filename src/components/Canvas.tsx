@@ -11,19 +11,18 @@ import { ReactFlow, Background, Controls, MiniMap, BackgroundVariant } from '@xy
 import './canvas.css'
 import { useCanvasStore } from '../store/canvas.js'
 import type { WorkflowNodeType } from '../model.js'
-import { WorkflowNodeView } from '../nodes/WorkflowNodeView.js'
+import { NodeDisplayContext, WorkflowNodeView } from '../nodes/WorkflowNodeView.js'
 import { Toolbar } from './Toolbar.js'
 import { Inspector } from './Inspector.js'
 import { NodePalette } from './NodePalette.js'
-import { WorkflowLibrary, WORKFLOW_DRAG_TYPE, loadWorkflowFile } from './WorkflowLibrary.js'
 import { FitViewOnChange } from './FitViewOnChange.js'
-import { IconAdd, IconDismiss, IconFolderOpen } from './FluentIcons.js'
+import { IconAdd, IconDismiss } from './FluentIcons.js'
 
 const nodeTypes = { workflow: WorkflowNodeView }
 
 const DEFAULT_LABELS: Record<string, string> = {
   trigger: '触发器',
-  schedule: '定时触发',
+  schedule: '定时',
   listen: '监听',
   agent: 'Agent',
   code: 'Python 脚本',
@@ -53,7 +52,10 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
   const trialRunAt = useCanvasStore((s) => s.trialRunAt)
   const clearTrialRun = useCanvasStore((s) => s.clearTrialRun)
   const fitViewNonce = useCanvasStore((s) => s.fitViewNonce)
-  const [openPanel, setOpenPanel] = useState<'nodes' | 'workflows' | null>(null)
+  const nodeCardsCollapsed = useCanvasStore((s) => s.nodeCardsCollapsed)
+  const workflowSource = useCanvasStore((s) => s.workflowSource)
+  const nodeDisplayMode = useMemo(() => ({ collapsed: nodeCardsCollapsed, editable: true }), [nodeCardsCollapsed])
+  const [openPanel, setOpenPanel] = useState<'nodes' | null>(null)
   const rfRef = useRef<RFInstance | null>(null)
   const renderedEdges = useMemo(() => {
     const activeIds = new Set(activeEdgeIds)
@@ -95,11 +97,6 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
 
   const onDrop = (e: React.DragEvent): void => {
     e.preventDefault()
-    const workflowId = e.dataTransfer.getData(WORKFLOW_DRAG_TYPE)
-    if (workflowId) {
-      void loadWorkflowFile(workflowId)
-      return
-    }
     const kind = e.dataTransfer.getData('application/reactflow') as WorkflowNodeType
     if (!kind || !rfRef.current) return
     const pos = rfRef.current.screenToFlowPosition({ x: e.clientX, y: e.clientY })
@@ -107,8 +104,17 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
   }
 
   return (
+    <NodeDisplayContext.Provider value={nodeDisplayMode}>
     <div className="wf-shell wf-designer">
       <Toolbar onExitNodeMode={onExitNodeMode} />
+      {workflowSource === 'template' && (
+        <div className="wf-builtin-banner" role="status">
+          <span className="wf-builtin-badge">内置模板</span>
+          <span className="wf-builtin-banner__text">
+            当前为内置流程，无法直接保存；请点击「另存为」保存成自己的流程后再修改使用。
+          </span>
+        </div>
+      )}
       <div className="wf-main">
         <div className="wf-canvas">
           {trialRunAt !== null && (
@@ -173,19 +179,12 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
               {openPanel === 'nodes' ? <IconDismiss size={15} /> : <IconAdd size={15} />}
               {openPanel !== 'nodes' && '添加节点'}
             </button>
-            <button
-              className="wf-canvas__add"
-              onClick={() => setOpenPanel((v) => (v === 'workflows' ? null : 'workflows'))}
-            >
-              {openPanel === 'workflows' ? <IconDismiss size={15} /> : <IconFolderOpen size={15} />}
-              {openPanel !== 'workflows' && '工作流'}
-            </button>
           </div>
           {openPanel === 'nodes' && <NodePalette />}
-          {openPanel === 'workflows' && <WorkflowLibrary />}
         </div>
         {selectedId && <Inspector />}
       </div>
     </div>
+    </NodeDisplayContext.Provider>
   )
 }

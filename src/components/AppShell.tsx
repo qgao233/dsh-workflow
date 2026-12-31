@@ -17,6 +17,7 @@ import { InstanceListView } from './InstanceListView.js'
 import { InstanceDetailView } from './InstanceDetailView.js'
 import { AutomationView } from './AutomationView.js'
 import { HelpDoc } from './HelpDoc.js'
+import { DialogHost } from './Dialog.js'
 import { WorkspacePicker } from './WorkspacePicker.js'
 import { loadWorkflowFile } from './WorkflowLibrary.js'
 import {
@@ -104,7 +105,8 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
             title={navCollapsed ? '展开导航' : '折叠导航'}
             aria-label="折叠导航"
           >
-            {navCollapsed ? <IconChevronRight size={14} /> : <IconChevronLeft size={14} />}
+            {navCollapsed ? <IconChevronRight size={18} /> : <IconChevronLeft size={18} />}
+            {!navCollapsed && <span className="wf-appnav__label">收起导航</span>}
           </button>
           {NAV_ITEMS.map((item) => (
             <button
@@ -145,6 +147,7 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
       </div>
 
       {showHelp && <HelpDoc onClose={() => setShowHelp(false)} />}
+      <DialogHost />
     </div>
   )
 }

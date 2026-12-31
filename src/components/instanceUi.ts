@@ -2,7 +2,7 @@
  * Shared presentation helpers for instance pages (labels + time formatting).
  * Type-only imports keep node-only modules out of the browser bundle.
  */
-import type { InstanceStatus, InstanceTrigger } from '../instance.js'
+import type { InstanceRuntimeNodeKind, InstanceStatus, InstanceTrigger } from '../instance.js'
 
 export const INSTANCE_STATUS_LABEL: Record<InstanceStatus, string> = {
   idle: '未运行',
@@ -28,6 +28,33 @@ export function formatTime(iso: string | undefined): string {
 
 export function isActiveInstanceStatus(status: InstanceStatus): boolean {
   return status === 'idle' || status === 'running' || status === 'waiting'
+}
+
+/** Collect schedule/listen runtime node kinds from a definition snapshot. */
+export function runtimeKindsOfNodes(
+  nodes: Array<{ data?: { kind?: string } }> | undefined,
+): InstanceRuntimeNodeKind[] {
+  const kinds: InstanceRuntimeNodeKind[] = []
+  const seen = new Set<InstanceRuntimeNodeKind>()
+  for (const node of nodes ?? []) {
+    const kind = node.data?.kind
+    if ((kind === 'schedule' || kind === 'listen') && !seen.has(kind)) {
+      seen.add(kind)
+      kinds.push(kind)
+    }
+  }
+  return kinds
+}
+
+/** Prominent badge label for long-running instances. */
+export function runtimeBadgeLabel(kinds: InstanceRuntimeNodeKind[] | undefined): string {
+  if (kinds === undefined || kinds.length === 0) return ''
+  const names = kinds.map((kind) => (kind === 'schedule' ? '定时' : '监听'))
+  return `常驻 · ${names.join(' / ')}`
+}
+
+export function runtimeBadgeTitle(): string {
+  return '该实例包含定时/监听节点：运行后持续生效并进入运行时，需要人工停止'
 }
 
 /** Turn an unmatched/stale-host response into an actionable message. */

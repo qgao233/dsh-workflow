@@ -234,7 +234,7 @@ export function InstanceNodeInspector({ node, state, events }: InstanceNodeInspe
       {kind === 'schedule' && (
         <>
           <ReadonlyField label="任务文字（可选）" value={d.text} />
-          <ReadonlyField label="定时 Cron (5段)" value={d.cron} />
+          <ReadonlyField label="定时 Cron（秒 分 时 日 月 周，支持 5/6 段）" value={d.cron} />
           <ReadonlyField label="时区" value={d.timezone} />
         </>
       )}

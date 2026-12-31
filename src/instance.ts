@@ -104,6 +104,8 @@ export interface WorkflowInstance {
   recentRequests?: InstanceRequestRecord[]
 }
 
+export type InstanceRuntimeNodeKind = 'schedule' | 'listen'
+
 export interface InstanceSummary {
   id: string
   name: string
@@ -114,6 +116,8 @@ export interface InstanceSummary {
   sourceRef?: WorkflowInstance['sourceRef']
   currentNodeIds: string[]
   currentNodeLabels: string[]
+  /** Runtime node kinds present in the frozen definition (schedule / listen). */
+  runtimeKinds: InstanceRuntimeNodeKind[]
   createdAt: string
   updatedAt: string
   revision: number
@@ -265,6 +269,19 @@ export function deleteInstanceRecord(id: string): boolean {
   }
 }
 
+export function runtimeKindsOfDefinition(doc: WorkflowInstance['definitionSnapshot'] | undefined): InstanceRuntimeNodeKind[] {
+  const kinds: InstanceRuntimeNodeKind[] = []
+  const seen = new Set<InstanceRuntimeNodeKind>()
+  for (const node of doc?.nodes ?? []) {
+    const kind = node.data?.kind
+    if ((kind === 'schedule' || kind === 'listen') && !seen.has(kind)) {
+      seen.add(kind)
+      kinds.push(kind)
+    }
+  }
+  return kinds
+}
+
 export function instanceSummary(instance: WorkflowInstance): InstanceSummary {
   const labels = new Map<string, string>()
   for (const node of instance.definitionSnapshot?.nodes ?? []) {
@@ -280,6 +297,7 @@ export function instanceSummary(instance: WorkflowInstance): InstanceSummary {
     ...(instance.sourceRef === undefined ? {} : { sourceRef: instance.sourceRef }),
     currentNodeIds: instance.currentNodeIds,
     currentNodeLabels: instance.currentNodeIds.map((id) => labels.get(id) ?? id),
+    runtimeKinds: runtimeKindsOfDefinition(instance.definitionSnapshot),
     createdAt: instance.createdAt,
     updatedAt: instance.updatedAt,
     revision: instance.revision,

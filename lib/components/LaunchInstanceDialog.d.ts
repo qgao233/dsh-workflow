@@ -6,4 +6,4 @@ export interface LaunchInstanceDialogProps {
     workflowId?: string | null;
     workflowName?: string;
 }
-export declare function LaunchInstanceDialog({ onClose, doc, workflowId, workflowName }: LaunchInstanceDialogProps): import("react").JSX.Element;
+export declare function LaunchInstanceDialog({ onClose, doc, workflowId, workflowName }: LaunchInstanceDialogProps): import("react").ReactPortal;

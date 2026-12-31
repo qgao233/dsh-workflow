@@ -56,6 +56,8 @@ type CanvasState = {
      * (`$DSH_HOME/dsh-workflow/workflows/<id>.json`); `null` = not saved yet.
      */
     workflowId: string | null;
+    /** Whether the canvas holds a built-in template (cannot be saved in place). */
+    workflowSource: 'user' | 'template';
     /**
      * Bumped whenever a workflow file is written, so an already-open library
      * panel reloads its list instead of showing the list from when it opened.
@@ -78,6 +80,8 @@ type CanvasState = {
     fitViewNonce: number;
     /** Local trial/debug run marker; trial runs never create instances or run records. */
     trialRunAt: string | null;
+    /** Whether canvas node cards hide their inline field details (compact mode). */
+    nodeCardsCollapsed: boolean;
     /**
      * The editing buffer, parked while a stored run is replayed. `exitRunView`
      * puts it back, so looking at an old run can never cost the user the graph
@@ -116,12 +120,14 @@ type CanvasState = {
     setTrialRunAt: (at: string | null) => void;
     /** Leave trial/debug mode and clear local node results. */
     clearTrialRun: () => void;
+    /** Toggle compact/expanded display for every node card on the canvas. */
+    toggleNodeCardsCollapsed: () => void;
     /** Export the current canvas as a DSH workflow spec. */
     exportDocument: () => WorkflowDocument;
     /** Build the ordered step list stored beside the document for a schedule. */
     toSteps: () => unknown[];
     /** Load a saved document into the canvas; `id` ties it to its workflow file. */
-    importDocument: (doc: WorkflowDocument, workflowId?: string | null) => void;
+    importDocument: (doc: WorkflowDocument, workflowId?: string | null, source?: 'user' | 'template') => void;
     /** Clear the canvas into a fresh, unsaved workflow. */
     newWorkflow: () => void;
 };

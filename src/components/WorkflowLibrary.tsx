@@ -14,8 +14,10 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useCanvasStore } from '../store/canvas.js'
 import type { WorkflowDocument } from '../model.js'
+import { overlayHost } from './overlayHost.js'
 
 /** One row of `POST /dsh-workflow/workflows`. */
 interface WorkflowSummary {
@@ -46,7 +48,9 @@ export async function loadWorkflowFile(id: string): Promise<void> {
     source?: 'user' | 'template'
   }
   if (!res.ok || data.doc === undefined) throw new Error(data.error ?? `HTTP ${res.status}`)
-  useCanvasStore.getState().importDocument(data.doc, data.source === 'template' ? null : id)
+  useCanvasStore
+    .getState()
+    .importDocument(data.doc, data.source === 'template' ? null : id, data.source === 'template' ? 'template' : 'user')
 }
 
 /** Where the ⋯ menu is anchored, in viewport coordinates. */
@@ -209,16 +213,11 @@ export function WorkflowLibrary() {
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation()
-                  // Absolute inside the panel: a `fixed` popover would be trapped
-                  // by the panel's backdrop-filter containing block + overflow.
                   const rect = e.currentTarget.getBoundingClientRect()
-                  const root = rootRef.current?.getBoundingClientRect()
-                  setMenu({
-                    id: row.id,
-                    name: row.name,
-                    x: rect.right - (root?.left ?? 0),
-                    y: rect.bottom - (root?.top ?? 0) + 4,
-                  })
+                  const width = 116
+                  const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+                  const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 96))
+                  setMenu({ id: row.id, name: row.name, x: left, y: top })
                 }}
                 aria-label="更多操作"
                 title="更多操作"
@@ -232,26 +231,28 @@ export function WorkflowLibrary() {
       <div className="wf-palette__hint">
         {notice !== '' ? notice : '点击加载到画布（内置示例会另存为新工作流），或拖到右侧'}
       </div>
-      {menu !== null && (
-        <div
-          className="wf-wfitem__pop"
-          style={{ left: Math.max(8, menu.x - 116), top: menu.y }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setMenu(null)
-              setRenaming({ id: menu.id, text: menu.name })
-            }}
+      {menu !== null &&
+        createPortal(
+          <div
+            className="wf-wfitem__pop wf-wfitem__pop--portal"
+            style={{ left: menu.x, top: menu.y }}
+            onMouseDown={(e) => e.stopPropagation()}
           >
-            重命名
-          </button>
-          <button type="button" className="wf-wfitem__pop-danger" onClick={() => void remove(menu.id)}>
-            删除
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => {
+                setMenu(null)
+                setRenaming({ id: menu.id, text: menu.name })
+              }}
+            >
+              重命名
+            </button>
+            <button type="button" className="wf-wfitem__pop-danger" onClick={() => void remove(menu.id)}>
+              删除
+            </button>
+          </div>,
+          overlayHost(),
+        )}
     </div>
   )
 }

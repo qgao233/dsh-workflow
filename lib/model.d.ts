@@ -42,7 +42,7 @@ export type WorkflowNodeData = {
     label: string;
     /** Trigger input text (kind === 'trigger'), flows to the next node. */
     text?: string;
-    /** Cron schedule (kind === 'trigger'), e.g. "30 7 * * *" — host runs the flow on this. */
+    /** Cron schedule (kind === 'trigger/schedule'), e.g. "0 30 7 * * *" (6-field with seconds, 5-field compatible). */
     cron?: string;
     /** IANA timezone for the cron schedule (kind === 'trigger'); defaults to system/local. */
     timezone?: string;
@@ -95,6 +95,9 @@ export type WorkflowNodeData = {
     template?: string;
     /** Free-form notes. */
     notes?: string;
+    /** Persisted expanded node card size (canvas display only). */
+    cardWidth?: number;
+    cardHeight?: number;
 };
 /** A canvas node with our typed data payload. */
 export type WorkflowNode = Node<WorkflowNodeData>;

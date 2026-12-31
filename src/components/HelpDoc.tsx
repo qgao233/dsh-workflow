@@ -74,7 +74,7 @@ export function HelpDoc({ onClose }: { onClose: () => void }) {
               <tr>
                 <td>定时 / 监听</td>
                 <td>宿主后台跑同一张图，无需打开画布</td>
-                <td><b>定时触发</b> 节点（cron）或 <b>监听</b> 节点（常驻进程）</td>
+                <td><b>定时</b> 节点（cron）或 <b>监听</b> 节点（常驻进程）</td>
               </tr>
             </tbody>
           </table>
@@ -124,7 +124,7 @@ export function HelpDoc({ onClose }: { onClose: () => void }) {
 
           <h3>3.1 手动运行：浏览器逐节点驱动</h3>
           <ul>
-            <li>起点是所有 <b>触发器 / 定时触发 / 监听</b> 节点；一个都没有时从全部节点开始。</li>
+            <li>起点是所有 <b>触发器 / 定时 / 监听</b> 节点；一个都没有时从全部节点开始。</li>
             <li>单次遍历，每个节点在一次运行里只进一次；循环体内每轮用独立的访问记录，所以 body 每轮都会真跑。</li>
             <li>步骤上限 <b>100000</b> 步，超过会报「可能死循环」并中断。</li>
             <li>代码节点调 <code>POST /dsh-workflow/run</code>，Agent 节点调 <code>POST /dsh-workflow/run-agent</code>；分支、循环、输出在浏览器内求值。</li>
@@ -212,7 +212,7 @@ export function HelpDoc({ onClose }: { onClose: () => void }) {
               <tr><td><code>kind</code></td><td>全部</td><td>节点类型，决定行为。</td></tr>
               <tr><td><code>label</code></td><td>全部</td><td>画布上的显示名。</td></tr>
               <tr><td><code>text</code></td><td>trigger / schedule / listen / note</td><td>流程输入文字；note 用它存正文。</td></tr>
-              <tr><td><code>cron</code></td><td>schedule</td><td>5 段 cron，宿主本地时区。</td></tr>
+              <tr><td><code>cron</code></td><td>schedule</td><td>6 段秒级 cron（秒 分 时 日 月 周），兼容 5 段（分 时 日 月 周，秒默认为 0），宿主本地时区。</td></tr>
               <tr><td><code>timezone</code></td><td>schedule</td><td>当前<b>仅存储、不生效</b>（按宿主本地时区触发）。</td></tr>
               <tr><td><code>code</code></td><td>code / listen</td><td>Python 源码。</td></tr>
               <tr><td><code>language</code></td><td>code</td><td>仅为兼容旧文档保留；<b>一律按 Python 执行</b>。</td></tr>
@@ -252,11 +252,11 @@ export function HelpDoc({ onClose }: { onClose: () => void }) {
           </table>
           <p>一个右侧输出口。手动运行时它是最先执行的起点之一。</p>
 
-          <h3>6.2 定时触发 schedule</h3>
+          <h3>6.2 定时 schedule</h3>
           <table className="wf-helpdoc__table">
             <THead cols={['字段', '作用']} />
             <tbody>
-              <tr><td><code>cron</code></td><td>5 段：分 时 日 月 周。支持 <code>*</code>、<code>N</code>、<code>a-b</code>、<code>*/n</code>、<code>a-b/n</code>、逗号列表。</td></tr>
+              <tr><td><code>cron</code></td><td>6 段：秒 分 时 日 月 周（精确到秒）；兼容 5 段：分 时 日 月 周（秒默认 0）。支持 <code>*</code>、<code>N</code>、<code>a-b</code>、<code>*/n</code>、<code>a-b/n</code>、逗号列表。</td></tr>
               <tr><td><code>text</code></td><td>本次运行的输入文字（可选）。</td></tr>
               <tr><td><code>timezone</code></td><td>存档字段，目前不生效。</td></tr>
             </tbody>
@@ -546,7 +546,7 @@ for it in (data.get('items') or [])[:8]:
   "name": "定时 AI 热点简报",
   "nodes": [
     { "id": "s1", "type": "workflow", "position": { "x": 20, "y": 200 },
-      "data": { "kind": "schedule", "label": "每日 08:30", "cron": "30 8 * * *", "text": "抓取今日 AI 热点并总结" },
+      "data": { "kind": "schedule", "label": "每日 08:30", "cron": "0 30 8 * * *", "text": "抓取今日 AI 热点并总结" },
       "style": { "width": 124, "height": 124 } },
     { "id": "c1", "type": "workflow", "position": { "x": 230, "y": 200 },
       "data": { "kind": "code", "label": "拉取热点", "language": "python", "timeout": "30",
@@ -566,7 +566,7 @@ for it in (data.get('items') or [])[:8]:
   ]
 }`}</Code>
           <Note title="导入与运行">
-            顶栏「导入」选这个 JSON → 选好执行工作区 → ▶ 运行。定时触发需要再打开「定时/监听」保存一次，才会按点触发。
+            顶栏「导入」选这个 JSON → 选好执行工作区 → ▶ 运行。定时节点需要再打开「定时/监听」保存一次，才会按点触发。
             想换成别的数据源，只改代码节点即可；Agent 节点负责总结，不负责取数。
           </Note>
           <Warn>

@@ -17,6 +17,7 @@ import { useWorkspaceStore } from '../store/workspaces.js'
 import type { WorkflowDocument, WorkflowNodeData } from '../model.js'
 import { LaunchInstanceDialog } from './LaunchInstanceDialog.js'
 import { WorkspacePicker } from './WorkspacePicker.js'
+import { dialogAlert, dialogConfirm, dialogPrompt } from './Dialog.js'
 
 
 /** JSON response of the host run routes. */
@@ -87,6 +88,9 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
   const workspaces = useWorkspaceStore((s) => s.options)
   const workspaceError = useWorkspaceStore((s) => s.error)
   const fetchWorkspaces = useWorkspaceStore((s) => s.fetchWorkspaces)
+  const nodeCardsCollapsed = useCanvasStore((s) => s.nodeCardsCollapsed)
+  const toggleNodeCardsCollapsed = useCanvasStore((s) => s.toggleNodeCardsCollapsed)
+  const workflowSource = useCanvasStore((s) => s.workflowSource)
   const [saving, setSaving] = useState(false)
   const [savedAt, setSavedAt] = useState('')
   const [launch, setLaunch] = useState<{ doc: WorkflowDocument; workflowId: string | null } | null>(null)
@@ -101,7 +105,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
     const nodes = store.nodes
     const edges = store.edges
     if (nodes.length === 0) {
-      alert('工作流为空')
+      await dialogAlert('工作流为空', { detail: '当前画布中没有可执行的节点。' })
       return
     }
     // Agent nodes need a Workspace: that is what decides which runner session
@@ -110,7 +114,9 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
     if (nodes.some((n) => n.data.kind === 'agent')) {
       const selected = await useWorkspaceStore.getState().ensureSelected()
       if (selected === null) {
-        alert('没有可用的工作区。请先在侧边栏添加一个工作区，再试运行 Agent 节点。')
+        await dialogAlert('没有可用的工作区', {
+          detail: '请先在侧边栏添加一个工作区，再试运行 Agent 节点。',
+        })
         return
       }
     }
@@ -393,7 +399,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       await executeNode(sid, '', visited)
     }
     if (!ran) {
-      alert('工作流没有可执行的节点。')
+      await dialogAlert('工作流没有可执行的节点')
       return
     }
     useCanvasStore.getState().setTrialRunAt(new Date().toLocaleTimeString())
@@ -407,6 +413,12 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
    */
   const persistWorkflow = async (options: { asNew?: boolean; name?: string } = {}): Promise<void> => {
     const store = useCanvasStore.getState()
+    if (options.asNew !== true && store.workflowSource === 'template') {
+      await dialogAlert('无法保存内置流程', {
+        detail: '内置流程无法直接保存。请使用「另存为」将其保存成你自己的流程。',
+      })
+      return
+    }
     const doc =
       options.name === undefined ? store.exportDocument() : { ...store.exportDocument(), name: options.name }
     setSaving(true)
@@ -430,7 +442,9 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       store.bumpWorkflows()
       setSavedAt(new Date().toLocaleTimeString())
     } catch (err) {
-      alert(`${options.asNew === true ? '另存为' : '保存'}失败：` + (err instanceof Error ? err.message : String(err)))
+      await dialogAlert(`${options.asNew === true ? '另存为' : '保存'}失败`, {
+        detail: err instanceof Error ? err.message : String(err),
+      })
     } finally {
       setSaving(false)
     }
@@ -441,17 +455,20 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
   const onSaveAs = async (): Promise<void> => {
     const store = useCanvasStore.getState()
     const suggested = `${store.workflowName.trim() || 'Untitled workflow'} 副本`
-    const input = window.prompt('另存为新工作流，名称：', suggested)
+    const input = await dialogPrompt('另存为新工作流', suggested, {
+      detail: '请输入新工作流的名称。',
+      confirmText: '另存为',
+    })
     if (input === null) return
     const name = input.trim()
     if (name === '') {
-      alert('工作流名称不能为空')
+      await dialogAlert('工作流名称不能为空')
       return
     }
     await persistWorkflow({ asNew: true, name })
   }
 
-  const onNew = (): void => {
+  const onNew = async (): Promise<void> => {
     const store = useCanvasStore.getState()
     const pristine =
       store.workflowId === null &&
@@ -459,7 +476,14 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       store.edges.length === 0 &&
       store.nodes.length === 1 &&
       store.nodes[0]?.data.kind === 'trigger'
-    if (!pristine && !window.confirm('新建会清空当前画布，未保存的修改将丢失。继续？')) return
+    if (!pristine) {
+      const ok = await dialogConfirm('新建工作流', {
+        detail: '新建会清空当前画布，未保存的修改将丢失。继续？',
+        confirmText: '新建',
+        danger: true,
+      })
+      if (!ok) return
+    }
     store.newWorkflow()
     setSavedAt('')
   }
@@ -512,7 +536,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
         const doc = JSON.parse(String(reader.result)) as WorkflowDocument
         useCanvasStore.getState().importDocument(doc)
       } catch (err) {
-        alert('导入失败：' + (err instanceof Error ? err.message : String(err)))
+        void dialogAlert('导入失败', { detail: err instanceof Error ? err.message : String(err) })
       }
     }
     reader.readAsText(file)
@@ -535,6 +559,14 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
           onChange={(e) => setWorkflowName(e.target.value)}
           aria-label="Workflow name"
         />
+        {workflowSource === 'template' && (
+          <span
+            className="wf-builtin-badge"
+            title="内置流程模板：无法直接保存，请使用「另存为」保存成自己的流程"
+          >
+            内置模板
+          </span>
+        )}
         <span className="wf-toolbar__divider" aria-hidden="true" />
         <WorkspacePicker
           options={workspaces}
@@ -545,14 +577,20 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       </div>
       <div className="wf-toolbar__actions">
         <div className="wf-toolbar__utilities">
-          <button className="wf-btn" onClick={onNew} title="新建空白工作流">
+          <button className="wf-btn" onClick={() => void onNew()} title="新建空白工作流">
             新建
           </button>
           <button
             className="wf-btn"
             onClick={() => void onSave()}
             disabled={saving}
-            title={savedAt ? `上次保存 ${savedAt}` : '保存到 dsh-workflow/workflows'}
+            title={
+              workflowSource === 'template'
+                ? '内置流程无法直接保存，请使用「另存为」保存成自己的流程'
+                : savedAt
+                  ? `上次保存 ${savedAt}`
+                  : '保存到 dsh-workflow/workflows'
+            }
           >
             {saving ? '保存中…' : '保存'}
           </button>
@@ -578,6 +616,13 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
           </label>
           <button className="wf-btn" onClick={onExport}>
             导出
+          </button>
+          <button
+            className="wf-btn"
+            onClick={toggleNodeCardsCollapsed}
+            title={nodeCardsCollapsed ? '展开全部节点内容' : '折叠全部节点内容'}
+          >
+            {nodeCardsCollapsed ? '展开全部' : '折叠全部'}
           </button>
         </div>
         <div className="wf-toolbar__primary-actions">

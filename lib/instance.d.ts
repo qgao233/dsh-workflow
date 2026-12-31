@@ -70,6 +70,7 @@ export interface WorkflowInstance {
     events: InstanceEvent[];
     recentRequests?: InstanceRequestRecord[];
 }
+export type InstanceRuntimeNodeKind = 'schedule' | 'listen';
 export interface InstanceSummary {
     id: string;
     name: string;
@@ -80,6 +81,8 @@ export interface InstanceSummary {
     sourceRef?: WorkflowInstance['sourceRef'];
     currentNodeIds: string[];
     currentNodeLabels: string[];
+    /** Runtime node kinds present in the frozen definition (schedule / listen). */
+    runtimeKinds: InstanceRuntimeNodeKind[];
     createdAt: string;
     updatedAt: string;
     revision: number;
@@ -109,6 +112,7 @@ export declare function readInstance(id: string): WorkflowInstance | undefined;
 export declare function writeInstance(instance: WorkflowInstance): void;
 /** Delete one instance file permanently; returns false when missing or unremovable. */
 export declare function deleteInstanceRecord(id: string): boolean;
+export declare function runtimeKindsOfDefinition(doc: WorkflowInstance['definitionSnapshot'] | undefined): InstanceRuntimeNodeKind[];
 export declare function instanceSummary(instance: WorkflowInstance): InstanceSummary;
 export declare function listInstanceRecords(): WorkflowInstance[];
 export declare function withInstanceLock<T>(instanceId: string, fn: () => Promise<T> | T): Promise<T>;

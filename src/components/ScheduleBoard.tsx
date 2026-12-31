@@ -464,7 +464,7 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
           <div className="wf-board__body">
             {visible.length === 0 && (
               <div className="wf-schedule-board__empty">
-                还没有定时任务。在画布上添加「定时触发」节点、填好 Cron，再点「保存定时」。
+                还没有定时任务。在画布上添加「定时」节点、填好 Cron，再点「保存定时」。
               </div>
             )}
             {visible.map((schedule) => {
@@ -600,7 +600,7 @@ function RunDetailView({
             </span>
           </div>
           <div className="wf-run-detail__meta">
-            {when(run.startedAt)} · {run.trigger === 'cron' ? '定时触发' : '手动触发'} · {seconds(run.durationMs)}
+            {when(run.startedAt)} · {run.trigger === 'cron' ? '定时' : '手动触发'} · {seconds(run.durationMs)}
           </div>
         </div>
         {run.instanceId !== undefined && (

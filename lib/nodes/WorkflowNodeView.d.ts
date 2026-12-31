@@ -1,17 +1,18 @@
 /**
  * A single workflow node card rendered on the canvas.
  *
- * Most nodes render as a rounded square (icon on top, label + summary below);
- * the agent node stays a wider rounded rectangle. After a run, the node's
- * outer border turns green (success) or red (failure) — no checkmark — and an
- * amber border shows while running. The node's elapsed time appears in the
- * top-left corner, its run time in the bottom-right.
- *
- * IF and SWITCH nodes render extra source handles so the flow can branch:
- * IF → "true" / "false"; SWITCH → one per configured case, plus "default".
+ * Header shows the node type plus collapse/expand and "more" actions; only the
+ * header is draggable. The body (expanded by default) holds the editable
+ * configuration form (node title included as the first field) with the first
+ * 5 fields visible and a "更多" toggle for the rest.
  *
  * @module nodes/WorkflowNodeView
  */
 import { type NodeProps } from '@xyflow/react';
 import type { WorkflowNode } from '../model.js';
-export declare function WorkflowNodeView({ data, selected }: NodeProps<WorkflowNode>): import("react").JSX.Element;
+export type NodeDisplayMode = {
+    collapsed: boolean;
+    editable?: boolean;
+};
+export declare const NodeDisplayContext: import("react").Context<NodeDisplayMode>;
+export declare function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>): import("react").JSX.Element;

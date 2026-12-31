@@ -6,6 +6,7 @@
  * @module components/LaunchInstanceDialog
  */
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useCanvasStore } from '../store/canvas.js'
 import { useAppStore } from '../store/app.js'
 import { useWorkspaceStore } from '../store/workspaces.js'
@@ -13,6 +14,7 @@ import type { WorkflowDocument } from '../model.js'
 import { WorkspacePicker } from './WorkspacePicker.js'
 import { instanceHttpError } from './instanceUi.js'
 import { IconDismiss } from './FluentIcons.js'
+import { overlayHost } from './overlayHost.js'
 
 interface WorkflowOption {
   id: string
@@ -116,8 +118,8 @@ export function LaunchInstanceDialog({ onClose, doc, workflowId, workflowName }:
     }
   }
 
-  return (
-    <div className="wf-modal-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+  return createPortal(
+    <div className="wf-dialog-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="wf-modal" role="dialog" aria-label="创建实例">
         <div className="wf-modal__head">
           <strong>创建实例</strong>
@@ -190,6 +192,7 @@ export function LaunchInstanceDialog({ onClose, doc, workflowId, workflowName }:
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    overlayHost(),
   )
 }

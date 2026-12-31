@@ -15,12 +15,16 @@ import type { WorkflowDocument, WorkflowNode } from '../model.js'
 import { useAppStore } from '../store/app.js'
 import { useWorkspaceStore } from '../store/workspaces.js'
 import { InstanceGraphView } from './InstanceGraphView.js'
+import { dialogConfirm } from './Dialog.js'
 import { InstanceNodeInspector } from './InstanceNodeInspector.js'
 import {
   INSTANCE_STATUS_LABEL,
   INSTANCE_TRIGGER_LABEL,
   formatTime,
   instanceHttpError,
+  runtimeBadgeLabel,
+  runtimeBadgeTitle,
+  runtimeKindsOfNodes,
 } from './instanceUi.js'
 
 type ImportMode = 'structure' | 'data' | 'bundle'
@@ -68,6 +72,7 @@ export function InstanceDetailView() {
   const [draftName, setDraftName] = useState('')
   const [menu, setMenu] = useState<'import' | 'export' | null>(null)
   const [pendingImport, setPendingImport] = useState<ImportMode | null>(null)
+  const [nodeCardsCollapsed, setNodeCardsCollapsed] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
 
@@ -178,21 +183,42 @@ export function InstanceDetailView() {
     void callAction('run')
   }
 
-  const onReset = (): void => {
+  const onReset = async (): Promise<void> => {
     if (instance === null) return
-    if (!window.confirm('确定重置实例吗？将清空用户手动输入的数据与运行数据，恢复到刚创建时的状态（保留实例名称、流程定义和工作区）。')) return
+    const ok = await dialogConfirm('重置实例', {
+      detail: '确定重置实例吗？将清空用户手动输入的数据与运行数据，恢复到刚创建时的状态（保留实例名称、流程定义和工作区）。',
+      confirmText: '重置',
+      danger: true,
+    })
+    if (!ok) return
     void callAction('reset')
   }
 
-  const onCancel = (): void => {
+  const onCancel = async (): Promise<void> => {
     if (instance === null) return
-    if (!window.confirm('确定取消这个实例吗？')) return
-    void callAction('cancel', { reason: '用户在实例画布取消' })
+    const runningInstance = instance.status === 'running'
+    const text = runningInstance
+      ? `确定停止实例「${instance.name}」吗？将停止其定时/监听运行时并从运行时移除。`
+      : '确定取消这个实例吗？'
+    const ok = await dialogConfirm(runningInstance ? '停止实例' : '取消实例', {
+      detail: text,
+      confirmText: runningInstance ? '停止' : '取消',
+      danger: true,
+    })
+    if (!ok) return
+    void callAction('cancel', {
+      reason: runningInstance ? '用户在实例画布停止' : '用户在实例画布取消',
+    })
   }
 
   const onDelete = async (): Promise<void> => {
     if (instance === null) return
-    if (!window.confirm(`确定删除实例「${instance.name}」吗？删除后不可恢复（不影响流程定义）。`)) return
+    const confirmed = await dialogConfirm('删除实例', {
+      detail: `确定删除实例「${instance.name}」吗？删除后不可恢复（不影响流程定义）。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!confirmed) return
     const ok = await callAction('delete')
     if (ok) openInstance(null)
   }
@@ -221,7 +247,12 @@ export function InstanceDetailView() {
         : mode === 'data'
           ? '确定覆盖当前实例的运行数据吗？实例名称、工作区与流程定义保持不变，运行数据将被导入文件覆盖。'
           : '确定导入吗？当前实例的流程定义与运行数据都将被导入文件覆盖（实例名称与工作区保持不变）。'
-    if (!window.confirm(confirmText)) return
+    const confirmed = await dialogConfirm('导入实例', {
+      detail: confirmText,
+      confirmText: '导入',
+      danger: true,
+    })
+    if (!confirmed) return
     setBusyAction('import')
     try {
       const res = await fetch('/dsh-workflow/instances/import', {
@@ -310,6 +341,8 @@ export function InstanceDetailView() {
   const selectedNode = selectedNodeId === null ? undefined : nodesById.get(selectedNodeId)
   const selectedState = selectedNodeId === null ? undefined : instance.nodeStates[selectedNodeId]
   const canCancel = instance.status === 'running' || instance.status === 'waiting'
+  const runtimeKinds = runtimeKindsOfNodes(instance.definitionSnapshot.nodes)
+  const runtimeLabel = runtimeBadgeLabel(runtimeKinds)
   const workspaceTitle =
     instance.workspaceId === null
       ? '未指定'
@@ -361,6 +394,13 @@ export function InstanceDetailView() {
         </div>
         <div className="wf-toolbar__actions">
           <div className="wf-toolbar__utilities" ref={menuRef}>
+            <button
+              className="wf-btn"
+              onClick={() => setNodeCardsCollapsed((v) => !v)}
+              title={nodeCardsCollapsed ? '展开全部节点内容' : '折叠全部节点内容'}
+            >
+              {nodeCardsCollapsed ? '展开全部' : '折叠全部'}
+            </button>
             <div className="wf-dropdown">
               <button
                 className="wf-btn"
@@ -405,7 +445,7 @@ export function InstanceDetailView() {
           <div className="wf-toolbar__primary-actions">
             <button
               className="wf-btn"
-              onClick={onReset}
+              onClick={() => void onReset()}
               disabled={busyAction !== '' || instance.status === 'running'}
               title="重置用户手动输入的数据与运行数据，恢复成刚创建实例时的状态（保留名称、流程定义、工作区）"
             >
@@ -448,11 +488,15 @@ export function InstanceDetailView() {
             {canCancel ? (
               <button
                 className="wf-btn wf-btn--danger"
-                onClick={onCancel}
-                disabled={busyAction !== '' || instance.status === 'running'}
-                title={instance.status === 'running' ? '实例正在运行，暂不可取消' : '取消等待人工处理的实例'}
+                onClick={() => void onCancel()}
+                disabled={busyAction !== ''}
+                title={
+                  instance.status === 'running'
+                    ? '停止该实例并移出定时/监听运行时'
+                    : '取消等待人工处理的实例'
+                }
               >
-                取消实例
+                {instance.status === 'running' ? '停止实例' : '取消实例'}
               </button>
             ) : (
               <button
@@ -495,8 +539,22 @@ export function InstanceDetailView() {
 
       {error !== '' && <div className="wf-instanceerror wf-apperror">{error}</div>}
 
+      {runtimeLabel !== '' && (
+        <div className="wf-runtime-banner" role="status" title={runtimeBadgeTitle()}>
+          <span className="wf-runtime-badge">{runtimeLabel}</span>
+          <span className="wf-runtime-banner__text">
+            该实例包含定时/监听节点：运行后持续生效并进入运行时，需人工点击「停止实例」停止并从运行时移出。
+          </span>
+        </div>
+      )}
+
       <div className="wf-main wf-instancemain">
-        <InstanceGraphView instance={instance} selectedNodeId={selectedNodeId} onSelectNode={(id) => selectNode(id)} />
+        <InstanceGraphView
+          instance={instance}
+          selectedNodeId={selectedNodeId}
+          onSelectNode={(id) => selectNode(id)}
+          nodesCollapsed={nodeCardsCollapsed}
+        />
         {selectedNode !== undefined && (
           <InstanceNodeInspector node={selectedNode} state={selectedState} events={instance.events} />
         )}

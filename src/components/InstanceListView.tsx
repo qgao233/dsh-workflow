@@ -1,17 +1,47 @@
 /**
  * Instance list page: searchable / filterable list of workflow instances.
- * Each row opens the read-only instance detail page; active instances can be
- * cancelled; the primary action launches a new instance from a workflow.
+ * Desktop uses a 440px master list + preview workbench that opens only after
+ * an item is selected; action buttons travel between item and preview, with
+ * other item actions fading in/out. Mobile uses cards + bottom sheet + dock.
  *
  * @module components/InstanceListView
  */
-import { useCallback, useEffect, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react'
 import type { InstanceSummary } from '../instance.js'
 import { useAppStore } from '../store/app.js'
 import { LaunchInstanceDialog } from './LaunchInstanceDialog.js'
-import { INSTANCE_STATUS_LABEL, INSTANCE_TRIGGER_LABEL, formatTime, instanceHttpError } from './instanceUi.js'
+import {
+  INSTANCE_STATUS_LABEL,
+  INSTANCE_TRIGGER_LABEL,
+  formatTime,
+  instanceHttpError,
+  runtimeBadgeLabel,
+  runtimeBadgeTitle,
+} from './instanceUi.js'
+import { IconDismiss } from './FluentIcons.js'
+import { ResizableSplit } from './ResizableSplit.js'
+import { ActionMoveLayer } from './ActionMoveLayer.js'
+import { dialogConfirm } from './Dialog.js'
 
 const PAGE_SIZE = 50
+
+interface ActionOverlay {
+  kind: 'open' | 'close'
+  from: DOMRect
+  to: DOMRect
+  row: InstanceSummary
+}
+
+function isMobileViewport(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 959px)').matches
+}
 
 function CreateInstanceIcon() {
   return (
@@ -48,6 +78,17 @@ export function InstanceListView() {
   const [busyId, setBusyId] = useState('')
   const [rowBusyAction, setRowBusyAction] = useState<'' | 'run' | 'cancel' | 'delete'>('')
   const [showLaunch, setShowLaunch] = useState(false)
+  const [selectedId, setSelectedId] = useState('')
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [previewActionsVisible, setPreviewActionsVisible] = useState(false)
+  const [pendingTargetId, setPendingTargetId] = useState('')
+  const [instantRevealId, setInstantRevealId] = useState('')
+  const [overlay, setOverlay] = useState<ActionOverlay | null>(null)
+
+  const rowActionRefs = useRef(new Map<string, HTMLDivElement | null>())
+  const previewActionsRef = useRef<HTMLDivElement | null>(null)
+  const pendingOpenRef = useRef<{ rowId: string; from: DOMRect; row: InstanceSummary } | null>(null)
+  const pendingCloseRef = useRef<{ rowId: string; from: DOMRect; row: InstanceSummary } | null>(null)
 
   const load = useCallback(
     async (cursor?: string): Promise<void> => {
@@ -94,14 +135,115 @@ export function InstanceListView() {
     void load()
   }, [load])
 
+  useEffect(() => {
+    if (selectedId === '' || rows.some((row) => row.id === selectedId)) return
+    pendingOpenRef.current = null
+    pendingCloseRef.current = null
+    setOverlay(null)
+    setSelectedId('')
+    setPreviewActionsVisible(false)
+    setPendingTargetId('')
+    setInstantRevealId('')
+    setSheetOpen(false)
+  }, [rows, selectedId])
+
+  useLayoutEffect(() => {
+    if (selectedId !== '') {
+      const pending = pendingOpenRef.current
+      if (pending === null || pending.rowId !== selectedId) {
+        if (pendingOpenRef.current === null) setPreviewActionsVisible(true)
+        return
+      }
+      pendingOpenRef.current = null
+      const target = previewActionsRef.current?.getBoundingClientRect()
+      if (target !== undefined && target.width > 0 && pending.from.width > 0) {
+        setOverlay({ kind: 'open', from: pending.from, to: target, row: pending.row })
+        setPreviewActionsVisible(false)
+      } else {
+        setPreviewActionsVisible(true)
+      }
+      return
+    }
+    const pending = pendingCloseRef.current
+    if (pending === null) return
+    pendingCloseRef.current = null
+    const targetEl = rowActionRefs.current.get(pending.rowId)
+    const target = targetEl?.getBoundingClientRect()
+    if (target !== undefined && target.width > 0 && pending.from.width > 0) {
+      setOverlay({ kind: 'close', from: pending.from, to: target, row: pending.row })
+    } else {
+      setPendingTargetId('')
+    }
+  }, [selectedId])
+
+  const closeSheet = useCallback((): void => {
+    setSheetOpen(false)
+    setSelectedId('')
+    setPreviewActionsVisible(false)
+    setPendingTargetId('')
+  }, [])
+
+  function closePreview(): void {
+    if (selectedId === '') return
+    const row = rows.find((item) => item.id === selectedId) ?? null
+    const from = previewActionsRef.current?.getBoundingClientRect()
+    setInstantRevealId('')
+    setSelectedId('')
+    setPreviewActionsVisible(false)
+    if (row !== null && from !== undefined && from.width > 0) {
+      pendingCloseRef.current = { rowId: row.id, from, row }
+      setPendingTargetId(row.id)
+    } else {
+      pendingCloseRef.current = null
+      setPendingTargetId('')
+    }
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && selectedId !== '') {
+        closePreview()
+        return
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      if (selectedId === '') return
+      const target = event.target as HTMLElement | null
+      if (target !== null) {
+        if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return
+        if (target.isContentEditable) return
+      }
+      if (rows.length === 0) return
+      event.preventDefault()
+      const current = Math.max(0, rows.findIndex((row) => row.id === selectedId))
+      const next = event.key === 'ArrowDown'
+        ? Math.min(rows.length - 1, current + 1)
+        : Math.max(0, current - 1)
+      if (rows[next].id !== selectedId) {
+        setPreviewActionsVisible(true)
+        setSelectedId(rows[next].id)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, selectedId])
+
   const runRowAction = async (id: string, action: 'run' | 'cancel' | 'delete'): Promise<void> => {
     const row = rows.find((item) => item.id === id)
+    const longRunning = row?.status === 'running'
     if (action !== 'run') {
       const confirmText =
         action === 'delete'
           ? `确定删除实例「${row?.name ?? id}」吗？删除后不可恢复（不影响流程定义）。`
-          : '确定取消这个实例吗？'
-      if (!window.confirm(confirmText)) return
+          : row?.status === 'running'
+            ? `确定停止实例「${row?.name ?? id}」吗？将停止其定时/监听运行时并从运行时移除。`
+            : '确定取消这个实例吗？'
+      const ok = await dialogConfirm(longRunning ? '停止实例' : action === 'delete' ? '删除实例' : '取消实例', {
+        detail: confirmText,
+        confirmText: action === 'delete' ? '删除' : longRunning ? '停止' : '取消',
+        danger: true,
+      })
+      if (!ok) return
     }
     setBusyId(id)
     setRowBusyAction(action)
@@ -119,6 +261,10 @@ export function InstanceListView() {
       })
       const data = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) throw new Error(instanceHttpError(res.status, data.error))
+      if (action === 'delete') {
+        closeSheet()
+        closePreview()
+      }
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -126,6 +272,189 @@ export function InstanceListView() {
       setBusyId('')
       setRowBusyAction('')
     }
+  }
+
+  const openPreview = (row: InstanceSummary): void => {
+    if (selectedId === row.id) return
+    // Switching between items while the preview is already open is instant.
+    if (selectedId !== '') {
+      pendingOpenRef.current = null
+      setOverlay(null)
+      setPendingTargetId('')
+      setPreviewActionsVisible(true)
+      setSelectedId(row.id)
+      return
+    }
+    const sourceEl = rowActionRefs.current.get(row.id)
+    const from = sourceEl?.getBoundingClientRect()
+    pendingOpenRef.current = from !== undefined && from.width > 0 ? { rowId: row.id, from, row } : null
+    setPreviewActionsVisible(false)
+    setSelectedId(row.id)
+  }
+
+  const selectRow = (row: InstanceSummary): void => {
+    if (isMobileViewport()) {
+      setSelectedId(row.id)
+      setSheetOpen(true)
+      setPreviewActionsVisible(true)
+      return
+    }
+    openPreview(row)
+  }
+
+  const selectedRow = rows.find((row) => row.id === selectedId) ?? null
+
+  const renderActions = (row: InstanceSummary, after?: () => void) => {
+    const active = row.status === 'running' || row.status === 'waiting'
+    const runnable = row.status !== 'running' && row.status !== 'waiting'
+    const act = (fn: () => void | Promise<void>) => (event: ReactMouseEvent<HTMLButtonElement>): void => {
+      event.stopPropagation()
+      void fn()
+      after?.()
+    }
+    return (
+      <>
+        <button
+          className="wf-btn wf-btn--primary"
+          onClick={act(() => {
+            openInstance(row.id)
+          })}
+        >
+          进入画布
+        </button>
+        <button
+          className="wf-btn wf-btn--run"
+          disabled={busyId === row.id || !runnable}
+          title={
+            row.status === 'running'
+              ? '实例正在运行'
+              : row.status === 'waiting'
+                ? '实例正在等待人工处理，暂不能直接运行'
+                : row.status === 'idle'
+                  ? '开始运行该实例'
+                  : '重新运行该实例（保留已输入的数据）'
+          }
+          onClick={act(() => runRowAction(row.id, 'run'))}
+        >
+          {busyId === row.id && rowBusyAction === 'run' ? '运行中…' : '运行'}
+        </button>
+        {active ? (
+          <button
+            className="wf-btn wf-btn--danger"
+            disabled={busyId === row.id}
+            title={row.status === 'running' ? '停止该实例（停止定时/监听运行时）' : '取消等待人工处理的实例'}
+            onClick={act(() => runRowAction(row.id, 'cancel'))}
+          >
+            {busyId === row.id && rowBusyAction === 'cancel'
+              ? row.status === 'running'
+                ? '停止中…'
+                : '取消中…'
+              : row.status === 'running'
+                ? '停止'
+                : '取消'}
+          </button>
+        ) : (
+          <button
+            className="wf-btn wf-btn--danger"
+            disabled={busyId === row.id}
+            title="永久删除该实例（不影响流程定义）"
+            onClick={act(() => runRowAction(row.id, 'delete'))}
+          >
+            {busyId === row.id && rowBusyAction === 'delete' ? '删除中…' : '删除'}
+          </button>
+        )}
+      </>
+    )
+  }
+
+  const renderWorkbench = (row: InstanceSummary | null, mobile = false) => {
+    if (row === null) {
+      return (
+        <div className="wf-workbench">
+          <div className="wf-workbench__eyebrow">INSTANCE · 实例</div>
+          <div className="wf-workbench__empty">
+            <p className="wf-workbench__empty-title">选择一个实例</p>
+            <p>点击左侧列表项打开预览，按 ↑ / ↓ 可切换选中项。</p>
+          </div>
+        </div>
+      )
+    }
+    return (
+      <div className="wf-workbench">
+        <div className="wf-workbench__head">
+          <div className="wf-workbench__eyebrow">INSTANCE · 实例</div>
+          {!mobile && (
+            <button
+              className="wf-btn wf-btn--icon wf-btn--ghost wf-workbench__close"
+              onClick={closePreview}
+              aria-label="关闭预览"
+              title="关闭预览"
+            >
+              <IconDismiss size={16} />
+            </button>
+          )}
+        </div>
+        <div className="wf-workbench__title-row">
+          <h2 className="wf-workbench__title">{row.name}</h2>
+          {runtimeBadgeLabel(row.runtimeKinds) !== '' && (
+            <span className="wf-runtime-badge" title={runtimeBadgeTitle()}>
+              {runtimeBadgeLabel(row.runtimeKinds)}
+            </span>
+          )}
+        </div>
+        <p className="wf-workbench__desc">
+          {row.currentNodeLabels.length > 0
+            ? `当前节点：${row.currentNodeLabels.join('、')}`
+            : '实例已就绪或已结束，无正在执行的节点。'}
+        </p>
+        <dl className="wf-workbench__meta">
+          <div className="wf-workbench__kv">
+            <dt>流程定义</dt>
+            <dd>{row.workflowName}</dd>
+          </div>
+          <div className="wf-workbench__kv">
+            <dt>状态</dt>
+            <dd>
+              <span className={`wf-status wf-status--${row.status}`}>{INSTANCE_STATUS_LABEL[row.status]}</span>
+            </dd>
+          </div>
+          <div className="wf-workbench__kv">
+            <dt>来源</dt>
+            <dd>
+              {INSTANCE_TRIGGER_LABEL[row.trigger]}
+              {row.sourceRef?.scheduleId ? ` · ${row.sourceRef.scheduleId}` : ''}
+              {row.sourceRef?.listenerNodeId ? ` · ${row.sourceRef.listenerNodeId}` : ''}
+            </dd>
+          </div>
+          <div className="wf-workbench__kv">
+            <dt>创建时间</dt>
+            <dd>{formatTime(row.createdAt)}</dd>
+          </div>
+          <div className="wf-workbench__kv">
+            <dt>更新时间</dt>
+            <dd>{formatTime(row.updatedAt)}</dd>
+          </div>
+          <div className="wf-workbench__kv wf-workbench__kv--wide">
+            <dt>ID</dt>
+            <dd>{row.id}</dd>
+          </div>
+        </dl>
+        <div
+          className={mobile ? 'wf-actions' : 'wf-actions wf-workbench__actions'}
+          ref={mobile ? undefined : previewActionsRef}
+          style={
+            mobile
+              ? undefined
+              : {
+                  opacity: previewActionsVisible ? 1 : 0,
+                  pointerEvents: previewActionsVisible ? 'auto' : 'none',
+                }
+          }
+        >
+          {renderActions(row, mobile ? closeSheet : undefined)}
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -146,147 +475,187 @@ export function InstanceListView() {
         </div>
       </div>
 
-      <div className="wf-instfilters">
-        <input
-          className="wf-input"
-          placeholder="搜索实例名称 / 流程定义 / 当前节点"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select className="wf-select" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="状态过滤">
-          <option value="">全部状态</option>
-          <option value="idle">未运行</option>
-          <option value="running">运行中</option>
-          <option value="waiting">等待中</option>
-          <option value="succeeded">运行成功</option>
-          <option value="failed">失败</option>
-          <option value="cancelled">已取消</option>
-        </select>
-        <select className="wf-select" value={trigger} onChange={(e) => setTrigger(e.target.value)} aria-label="触发来源过滤">
-          <option value="">全部来源</option>
-          <option value="manual">手动</option>
-          <option value="schedule">定时</option>
-          <option value="listen">监听</option>
-          <option value="webhook">Webhook</option>
-        </select>
-        <input
-          type="date"
-          className="wf-input wf-input--date"
-          value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
-          aria-label="开始日期"
-        />
-        <span className="wf-muted">至</span>
-        <input
-          type="date"
-          className="wf-input wf-input--date"
-          value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
-          aria-label="结束日期"
-        />
-      </div>
-
-      {error !== '' && <div className="wf-apperror">{error}</div>}
-
-      <div className="wf-instlist">
-        {loading ? (
-          <div className="wf-appempty">加载中…</div>
-        ) : rows.length === 0 ? (
-          <div className="wf-appempty">
-            <div>还没有实例</div>
-            <div className="wf-appempty__hint">点击「创建实例」或在工作流设计器中创建第一条实例</div>
-            <button className="wf-btn wf-btn--primary" onClick={() => setShowLaunch(true)}>
-              <CreateInstanceIcon />
-              创建实例
-            </button>
-          </div>
-        ) : (
+      <ResizableSplit
+        open={selectedId !== ''}
+        storageKey="dsh-workflow:split:instances"
+        right={renderWorkbench(selectedRow)}
+        left={
           <>
-            <div className="wf-instlist__head">
-              <span>实例名称</span>
-              <span>流程定义</span>
-              <span>状态</span>
-              <span>来源</span>
-              <span>当前节点</span>
-              <span>创建时间</span>
-              <span>操作</span>
+            <div className="wf-instfilters">
+              <input
+                className="wf-input"
+                placeholder="搜索实例名称 / 流程定义 / 当前节点"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <select className="wf-select" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="状态过滤">
+                <option value="">全部状态</option>
+                <option value="idle">未运行</option>
+                <option value="running">运行中</option>
+                <option value="waiting">等待中</option>
+                <option value="succeeded">运行成功</option>
+                <option value="failed">失败</option>
+                <option value="cancelled">已取消</option>
+              </select>
+              <select className="wf-select" value={trigger} onChange={(e) => setTrigger(e.target.value)} aria-label="触发来源过滤">
+                <option value="">全部来源</option>
+                <option value="manual">手动</option>
+                <option value="schedule">定时</option>
+                <option value="listen">监听</option>
+                <option value="webhook">Webhook</option>
+              </select>
+              <div className="wf-date-range">
+                <input
+                  type="date"
+                  className="wf-input wf-input--date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  aria-label="开始日期"
+                />
+                <span className="wf-muted">至</span>
+                <input
+                  type="date"
+                  className="wf-input wf-input--date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  aria-label="结束日期"
+                />
+              </div>
             </div>
-            {rows.map((row) => (
-              <div key={row.id} className="wf-instrow" onClick={() => openInstance(row.id)} role="button" tabIndex={0}>
-                <span className="wf-instrow__title" title={`${row.name} · ${row.id}`}>
-                  {row.name}
-                </span>
-                <span className="wf-instrow__cell">{row.workflowName}</span>
-                <span className={`wf-status wf-status--${row.status}`}>{INSTANCE_STATUS_LABEL[row.status]}</span>
-                <span className="wf-instrow__cell">
-                  {INSTANCE_TRIGGER_LABEL[row.trigger]}
-                  {row.sourceRef?.scheduleId ? ` · ${row.sourceRef.scheduleId}` : ''}
-                  {row.sourceRef?.listenerNodeId ? ` · ${row.sourceRef.listenerNodeId}` : ''}
-                </span>
-                <span className="wf-instrow__cell">
-                  {row.currentNodeLabels.length > 0 ? row.currentNodeLabels.join('、') : '—'}
-                </span>
-                <span className="wf-instrow__cell">{formatTime(row.createdAt)}</span>
-                <span className="wf-instrow__actions">
-                  <button
-                    className="wf-btn wf-btn--primary wf-btn--xs"
-                    disabled={busyId === row.id || row.status === 'running' || row.status === 'waiting'}
-                    title={
-                      row.status === 'running'
-                        ? '实例正在运行'
-                        : row.status === 'waiting'
-                          ? '实例正在等待人工处理，暂不能直接运行'
-                          : row.status === 'idle'
-                            ? '开始运行该实例'
-                            : '重新运行该实例（保留已输入的数据）'
-                    }
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      void runRowAction(row.id, 'run')
-                    }}
-                  >
-                    {busyId === row.id && rowBusyAction === 'run' ? '运行中…' : '运行'}
+
+            {error !== '' && <div className="wf-apperror">{error}</div>}
+
+            <div className="wf-instlist">
+              {loading ? (
+                <div className="wf-appempty">加载中…</div>
+              ) : rows.length === 0 ? (
+                <div className="wf-appempty">
+                  <div>还没有实例</div>
+                  <div className="wf-appempty__hint">点击「创建实例」或在工作流设计器中创建第一条实例</div>
+                  <button className="wf-btn wf-btn--primary" onClick={() => setShowLaunch(true)}>
+                    <CreateInstanceIcon />
+                    创建实例
                   </button>
-                  {row.status === 'running' || row.status === 'waiting' ? (
-                    <button
-                      className="wf-btn wf-btn--danger wf-btn--xs"
-                      disabled={busyId === row.id || row.status === 'running'}
-                      title={row.status === 'running' ? '实例正在运行，暂不可取消' : '取消等待人工处理的实例'}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void runRowAction(row.id, 'cancel')
+                </div>
+              ) : (
+                <>
+                  {rows.map((row) => (
+                    <div
+                      key={row.id}
+                      className={selectedId === row.id ? 'wf-instrow wf-instrow--selected' : 'wf-instrow'}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => selectRow(row)}
+                      onDoubleClick={() => {
+                        if (!isMobileViewport()) openInstance(row.id)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') selectRow(row)
                       }}
                     >
-                      {busyId === row.id && rowBusyAction === 'cancel' ? '取消中…' : '取消'}
-                    </button>
-                  ) : (
-                    <button
-                      className="wf-btn wf-btn--danger wf-btn--xs"
-                      disabled={busyId === row.id}
-                      title="永久删除该实例（不影响流程定义）"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void runRowAction(row.id, 'delete')
-                      }}
-                    >
-                      {busyId === row.id && rowBusyAction === 'delete' ? '删除中…' : '删除'}
-                    </button>
+                      <div className="wf-instrow__top">
+                        <span className="wf-instrow__title-group">
+                          <span className="wf-instrow__title" title={`${row.name} · ${row.id}`}>
+                            {row.name}
+                          </span>
+                          {runtimeBadgeLabel(row.runtimeKinds) !== '' && (
+                            <span className="wf-runtime-badge" title={runtimeBadgeTitle()}>
+                              {runtimeBadgeLabel(row.runtimeKinds)}
+                            </span>
+                          )}
+                        </span>
+                        <span className={`wf-status wf-status--${row.status}`}>{INSTANCE_STATUS_LABEL[row.status]}</span>
+                      </div>
+                      <div className="wf-instrow__meta">
+                        <span>{row.workflowName}</span>
+                        <span>{INSTANCE_TRIGGER_LABEL[row.trigger]}</span>
+                        <span>{formatTime(row.createdAt)}</span>
+                      </div>
+                      {row.currentNodeLabels.length > 0 && (
+                        <div className="wf-instrow__desc" title={row.currentNodeLabels.join('、')}>
+                          当前节点：{row.currentNodeLabels.join('、')}
+                        </div>
+                      )}
+                      <div
+                        className={
+                          pendingTargetId === row.id
+                            ? 'wf-actions wf-row-actions wf-row-actions--pending'
+                            : instantRevealId === row.id
+                              ? 'wf-actions wf-row-actions wf-row-actions--instant'
+                              : 'wf-actions wf-row-actions'
+                        }
+                        ref={(el) => {
+                          rowActionRefs.current.set(row.id, el)
+                        }}
+                      >
+                        {renderActions(row)}
+                      </div>
+                    </div>
+                  ))}
+                  {nextCursor !== undefined && (
+                    <div className="wf-loadmore">
+                      <button className="wf-btn" onClick={() => void load(nextCursor)} disabled={loadingMore}>
+                        {loadingMore ? '加载中…' : '加载更多'}
+                      </button>
+                    </div>
                   )}
-                </span>
-              </div>
-            ))}
-            {nextCursor !== undefined && (
-              <div className="wf-loadmore">
-                <button className="wf-btn" onClick={() => void load(nextCursor)} disabled={loadingMore}>
-                  {loadingMore ? '加载中…' : '加载更多'}
-                </button>
-              </div>
-            )}
+                </>
+              )}
+            </div>
           </>
-        )}
+        }
+      />
+
+      <div className="wf-mobile-dock" role="toolbar" aria-label="实例操作">
+        <button className="wf-mobile-dock__btn wf-mobile-dock__btn--primary" onClick={() => setShowLaunch(true)}>
+          <CreateInstanceIcon />
+          创建实例
+        </button>
       </div>
+
+      {sheetOpen && selectedRow !== null && (
+        <div
+          className="wf-sheet-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeSheet()
+          }}
+        >
+          <div className="wf-sheet" role="dialog" aria-label="实例详情">
+            <div className="wf-sheet__handle" />
+            <div className="wf-sheet__head">
+              <button className="wf-btn wf-btn--icon wf-btn--ghost" onClick={closeSheet} aria-label="关闭">
+                <IconDismiss size={16} />
+              </button>
+            </div>
+            {renderWorkbench(selectedRow, true)}
+          </div>
+        </div>
+      )}
 
       {showLaunch && <LaunchInstanceDialog onClose={() => setShowLaunch(false)} />}
+
+      {overlay !== null && (
+        <ActionMoveLayer
+          key={`${overlay.kind}-${overlay.row.id}-${overlay.from.left}-${overlay.from.top}`}
+          from={overlay.from}
+          to={overlay.to}
+          onDone={() => {
+            if (overlay.kind === 'open') {
+              setPreviewActionsVisible(true)
+            } else {
+              setPendingTargetId('')
+              setInstantRevealId(overlay.row.id)
+              requestAnimationFrame(() => {
+                requestAnimationFrame(() => setInstantRevealId(''))
+              })
+            }
+            setOverlay(null)
+          }}
+        >
+          <div className="wf-actions">{renderActions(overlay.row)}</div>
+        </ActionMoveLayer>
+      )}
     </div>
   )
 }
