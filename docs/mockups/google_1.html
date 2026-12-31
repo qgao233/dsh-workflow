@@ -1,0 +1,1349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Platinum Workflow · 浅色极简工作流</title>
+  <style>
+    :root {
+      --bg-canvas: #F3F4F6;
+      --surface-card: #FFFFFF;
+      --surface-elevated: #FFFFFF;
+      --surface-subtle: #F8F8FA;
+      --surface-glass: rgba(255, 255, 255, 0.82);
+      --ink-primary: #141417;
+      --ink-secondary: #64646D;
+      --ink-tertiary: #9E9EA7;
+      --gold: #8F672E;
+      --gold-luminous: #C59B5F;
+      --gold-soft: rgba(168, 126, 67, 0.10);
+      --gold-border: rgba(168, 126, 67, 0.38);
+      --obsidian: #141417;
+      --border-hairline: rgba(20, 20, 23, 0.075);
+      --border-hover: rgba(20, 20, 23, 0.18);
+      --shadow-card: 0 2px 10px -2px rgba(20, 20, 23, 0.04), 0 1px 2px rgba(20, 20, 23, 0.02);
+      --shadow-elevated: 0 18px 44px -14px rgba(20, 20, 23, 0.10), 0 2px 6px rgba(20, 20, 23, 0.03);
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+      --radius-xl: 20px;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Display", "Inter", sans-serif;
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(ellipse 75% 45% at 50% -10%, rgba(197, 155, 95, 0.11), transparent 70%),
+        radial-gradient(circle at 90% 85%, rgba(255, 255, 255, 0.8), transparent 45%);
+      color: var(--ink-primary);
+      min-height: 100vh;
+      min-height: 100dvh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 主容器 */
+    .app-shell {
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 36px 36px 72px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    /* ================= 顶部精密控制台 ================= */
+    .top-bar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--border-hairline);
+      flex-wrap: wrap;
+    }
+
+    .brand-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .series-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      color: var(--gold);
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      box-shadow: 0 1px 4px rgba(20, 20, 23, 0.03);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+
+    .live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--gold-luminous);
+      box-shadow: 0 0 0 3px var(--gold-soft);
+      animation: pulseGlow 2.2s infinite ease-in-out;
+    }
+
+    .live-dot.done {
+      background: var(--obsidian);
+      box-shadow: none;
+      animation: none;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 0.65; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+
+    .title-area h1 {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: var(--ink-primary);
+    }
+
+    .title-area p {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      margin-top: 4px;
+    }
+
+    /* 顶部右侧：进度与主控按钮 */
+    .top-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .telemetry-pill {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-card);
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .telemetry-pill strong {
+      color: var(--ink-primary);
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+
+    .mini-track {
+      width: 68px;
+      height: 3.5px;
+      background: rgba(20, 20, 23, 0.08);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+
+    .mini-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--obsidian), var(--gold-luminous));
+      transition: width 0.7s var(--ease-out-expo);
+    }
+
+    .btn-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid var(--border-hairline);
+      background: var(--surface-card);
+      box-shadow: var(--shadow-card);
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .btn-icon:hover {
+      color: var(--ink-primary);
+      border-color: var(--border-hover);
+      transform: translateY(-1px);
+    }
+    .btn-icon:active { transform: scale(0.94); }
+
+    .btn-primary {
+      height: 40px;
+      padding: 0 20px;
+      border-radius: 999px;
+      border: 1px solid rgba(20, 20, 23, 0.9);
+      background: var(--obsidian);
+      color: #FAFAFA;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 6px 18px -4px rgba(20, 20, 23, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transition: all 0.25s var(--ease-out-expo);
+    }
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      background: #232329;
+      box-shadow: 0 10px 24px -6px rgba(20, 20, 23, 0.3);
+    }
+    .btn-primary:active { transform: scale(0.97); }
+    .btn-primary.finished {
+      background: linear-gradient(135deg, #B58D52 0%, #8F672E 100%);
+      border-color: rgba(143, 103, 46, 0.5);
+      box-shadow: 0 6px 18px -4px rgba(143, 103, 46, 0.3);
+    }
+
+    /* ================= PC 主从分栏工作区 ================= */
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 440px 1fr;
+      gap: 28px;
+      align-items: start;
+    }
+
+    /* 左侧纵向流程轨 */
+    .pipeline-column {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .column-eyebrow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--ink-tertiary);
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+
+    .kbd-tip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .kbd {
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      color: var(--ink-secondary);
+      font-size: 10px;
+    }
+
+    .node-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .node-item {
+      display: flex;
+      align-items: stretch;
+      gap: 14px;
+    }
+
+    .rail-spine {
+      width: 22px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 20px;
+      flex-shrink: 0;
+    }
+
+    .node-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-canvas);
+      z-index: 2;
+      transition: all 0.35s var(--ease-out-expo);
+    }
+
+    .node-dot.completed {
+      background: var(--obsidian);
+      color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(20, 20, 23, 0.16);
+    }
+
+    .node-dot.active {
+      background: var(--surface-card);
+      border: 1.5px solid var(--gold-luminous);
+      box-shadow: 0 0 0 4px var(--gold-soft);
+    }
+
+    .node-dot.active::after {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--gold);
+    }
+
+    .node-dot.pending {
+      border: 1.5px dashed rgba(20, 20, 23, 0.22);
+    }
+
+    .spine-line {
+      width: 1.5px;
+      flex: 1;
+      margin-top: 6px;
+      margin-bottom: -18px;
+      background: rgba(20, 20, 23, 0.08);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .node-item:last-child .spine-line {
+      display: none;
+    }
+
+    .spine-line.done {
+      background: rgba(20, 20, 23, 0.38);
+    }
+
+    .spine-line.flowing::after {
+      content: "";
+      position: absolute;
+      top: -45%;
+      left: 0;
+      width: 100%;
+      height: 45%;
+      background: linear-gradient(to bottom, transparent, var(--gold-luminous), transparent);
+      animation: beamDown 1.9s infinite linear;
+    }
+
+    @keyframes beamDown {
+      0% { top: -45%; }
+      100% { top: 105%; }
+    }
+
+    /* 陶瓷白节点卡片 */
+    .node-card {
+      flex: 1;
+      background: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-card);
+      border-radius: var(--radius-lg);
+      padding: 15px 18px;
+      cursor: pointer;
+      transition: all 0.3s var(--ease-out-expo);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .node-card:hover {
+      border-color: var(--border-hover);
+      box-shadow: var(--shadow-elevated);
+      transform: translateX(3px);
+    }
+
+    .node-item.active .node-card {
+      border-color: var(--gold-border);
+      background: linear-gradient(145deg, rgba(197, 155, 95, 0.07) 0%, #FFFFFF 65%);
+    }
+
+    .node-item.selected .node-card {
+      border-color: rgba(20, 20, 23, 0.35);
+      box-shadow: var(--shadow-elevated);
+    }
+
+    .node-item.active.selected .node-card {
+      border-color: var(--gold);
+    }
+
+    .node-item.pending .node-card {
+      background: rgba(255, 255, 255, 0.62);
+      box-shadow: none;
+    }
+    .node-item.pending .node-title,
+    .node-item.pending .node-summary {
+      opacity: 0.52;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    .node-code {
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      color: var(--ink-tertiary);
+    }
+    .node-item.active .node-code {
+      color: var(--gold);
+      font-weight: 600;
+    }
+
+    .state-tag {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-weight: 500;
+    }
+    .tag-done { color: var(--ink-secondary); background: rgba(20, 20, 23, 0.045); }
+    .tag-active { color: var(--gold); background: var(--gold-soft); }
+    .tag-pending { color: var(--ink-tertiary); }
+
+    .node-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      letter-spacing: -0.01em;
+      margin-bottom: 3px;
+    }
+
+    .node-summary {
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-meta {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(20, 20, 23, 0.055);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+    }
+
+    .owner-tag {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .owner-badge {
+      width: 17px;
+      height: 17px;
+      border-radius: 50%;
+      background: #F1F1F4;
+      color: var(--ink-primary);
+      font-size: 9px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ================= 右侧吸顶磨砂玻璃细节工作台 ================= */
+    .inspector-column {
+      position: sticky;
+      top: 28px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      box-shadow: var(--shadow-elevated), 0 0 0 1px var(--border-hairline);
+      border-radius: var(--radius-xl);
+      padding: 28px 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .inspector-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .inspector-top h2 {
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 6px 0 8px;
+      color: var(--ink-primary);
+    }
+
+    .inspector-top p {
+      font-size: 13.5px;
+      color: var(--ink-secondary);
+      line-height: 1.6;
+    }
+
+    /* 精密数据指标条 */
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .spec-box {
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .spec-label {
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: var(--ink-tertiary);
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .spec-val {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .section-title {
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 11px;
+      letter-spacing: 0.09em;
+      color: var(--ink-tertiary);
+      text-transform: uppercase;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .checklist {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-hairline);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .check-row:hover {
+      background: #FFFFFF;
+      border-color: var(--border-hover);
+    }
+
+    .check-box {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      border: 1.5px solid rgba(20, 20, 23, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: all 0.2s ease;
+    }
+
+    .check-row.checked .check-box {
+      background: var(--gold);
+      border-color: var(--gold);
+      color: #FFFFFF;
+    }
+
+    .check-text {
+      font-size: 13.5px;
+      color: var(--ink-primary);
+    }
+    .check-row.checked .check-text {
+      color: var(--ink-tertiary);
+      text-decoration: line-through;
+    }
+
+    .file-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .file-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: 9px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-hairline);
+      font-size: 12px;
+      color: var(--ink-primary);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .file-pill:hover {
+      border-color: var(--gold-border);
+      background: var(--gold-soft);
+      color: var(--gold);
+    }
+
+    /* 实时日志 */
+    .log-stream {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-hairline);
+      max-height: 135px;
+      overflow-y: auto;
+    }
+
+    .log-entry {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .log-entry-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .log-dot {
+      width: 4.5px;
+      height: 4.5px;
+      border-radius: 50%;
+      background: var(--gold-luminous);
+    }
+
+    .log-time {
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 11px;
+      color: var(--ink-tertiary);
+    }
+
+    .inspector-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 4px;
+    }
+
+    .foot-note {
+      font-size: 12px;
+      color: var(--ink-tertiary);
+    }
+
+    /* ================= 移动端专属控件 ================= */
+    .mobile-dock,
+    .sheet-backdrop {
+      display: none;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 24px;
+      left: 50%;
+      transform: translate(-50%, -16px);
+      background: var(--obsidian);
+      color: #FFFFFF;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      box-shadow: 0 12px 32px rgba(20, 20, 23, 0.2);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.35s var(--ease-out-expo);
+      z-index: 100;
+      white-space: nowrap;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* ================= 响应式适配 (< 960px) ================= */
+    @media (max-width: 960px) {
+      .app-shell {
+        padding: calc(20px + env(safe-area-inset-top)) 18px 116px;
+        gap: 20px;
+      }
+
+      .top-bar {
+        padding-bottom: 18px;
+        gap: 14px;
+      }
+
+      .title-area h1 {
+        font-size: 22px;
+      }
+
+      .top-controls .btn-icon,
+      .top-controls .btn-primary,
+      .kbd-tip,
+      .inspector-column {
+        display: none;
+      }
+
+      .top-controls {
+        width: 100%;
+      }
+
+      .telemetry-pill {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .workspace-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .node-card:hover {
+        transform: none;
+      }
+      .node-card:active {
+        transform: scale(0.985);
+      }
+
+      /* 移动端底部悬浮陶瓷玻璃坞 */
+      .mobile-dock {
+        display: flex;
+        position: fixed;
+        bottom: calc(16px + env(safe-area-inset-bottom));
+        left: 50%;
+        transform: translateX(-50%);
+        width: calc(100% - 36px);
+        max-width: 420px;
+        padding: 8px;
+        background: rgba(255, 255, 255, 0.86);
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        border: 1px solid rgba(255, 255, 255, 0.95);
+        box-shadow: 0 16px 40px -8px rgba(20, 20, 23, 0.14), 0 0 0 1px var(--border-hairline);
+        border-radius: 999px;
+        align-items: center;
+        gap: 8px;
+        z-index: 30;
+      }
+
+      .mobile-dock .btn-icon {
+        width: 44px;
+        height: 44px;
+      }
+
+      .mobile-dock .btn-primary {
+        flex: 1;
+        height: 44px;
+        justify-content: center;
+      }
+
+      /* 移动端抽屉 */
+      .sheet-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(20, 20, 23, 0.28);
+        backdrop-filter: blur(5px);
+        -webkit-backdrop-filter: blur(5px);
+        z-index: 50;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.3s ease;
+        display: flex;
+        justify-content: center;
+        align-items: flex-end;
+      }
+      .sheet-backdrop.open {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .sheet-panel {
+        width: 100%;
+        max-width: 480px;
+        background: #FFFFFF;
+        border-top: 1px solid var(--border-hairline);
+        border-radius: 24px 24px 0 0;
+        padding: 12px 22px calc(28px + env(safe-area-inset-bottom));
+        transform: translateY(100%);
+        transition: transform 0.4s var(--ease-out-expo);
+        box-shadow: 0 -10px 40px rgba(20, 20, 23, 0.12);
+        max-height: 84vh;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      .sheet-backdrop.open .sheet-panel {
+        transform: translateY(0);
+      }
+
+      .sheet-handle {
+        width: 36px;
+        height: 4px;
+        background: rgba(20, 20, 23, 0.14);
+        border-radius: 99px;
+        margin: 0 auto 4px;
+      }
+
+      .sheet-cta {
+        width: 100%;
+        height: 46px;
+        border-radius: 12px;
+        border: none;
+        background: var(--obsidian);
+        color: #FFFFFF;
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .sheet-cta.secondary {
+        background: var(--surface-subtle);
+        border: 1px solid var(--border-hairline);
+        color: var(--ink-primary);
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部控制台 -->
+    <header class="top-bar">
+      <div class="title-area">
+        <div class="brand-meta">
+          <span class="series-badge">PLATINUM PIPELINE · V2.4</span>
+          <div class="status-chip">
+            <span class="live-dot" id="liveDot"></span>
+            <span id="globalStateText">正在执行</span>
+          </div>
+        </div>
+        <h1>数字产品全链路发布流</h1>
+        <p>Autonomous Design & Engineering Release Architecture</p>
+      </div>
+
+      <div class="top-controls">
+        <div class="telemetry-pill">
+          <span>阶段 <strong id="stepStat">2/5</strong></span>
+          <div class="mini-track"><div class="mini-fill" id="progressFill"></div></div>
+          <strong id="pctStat">40%</strong>
+          <span>· 剩余 <strong id="etaStat">2.5h</strong></span>
+        </div>
+        <button class="btn-icon" id="pcResetBtn" title="重置流程">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+          </svg>
+        </button>
+        <button class="btn-primary" id="pcNextBtn">
+          <span id="pcNextText">推进当前节点</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主从分栏主体 -->
+    <main class="workspace-grid">
+      <!-- 左侧：流程轨 -->
+      <section class="pipeline-column">
+        <div class="column-eyebrow">
+          <span>Execution Sequence · 05 Stages</span>
+          <span class="kbd-tip"><span class="kbd">↑</span> <span class="kbd">↓</span> 切换</span>
+        </div>
+        <div class="node-list" id="nodeList"></div>
+      </section>
+
+      <!-- 右侧：吸顶磨砂玻璃工作台 (PC) -->
+      <aside class="inspector-column" id="pcInspector">
+        <div class="inspector-top">
+          <div>
+            <span class="node-code" id="insCode">STAGE 03</span>
+            <h2 id="insTitle">核心引擎与交互编排</h2>
+            <p id="insDesc">描述信息</p>
+          </div>
+          <span class="state-tag tag-active" id="insBadge">正在执行</span>
+        </div>
+
+        <div class="spec-grid">
+          <div class="spec-box">
+            <div class="spec-label">负责人</div>
+            <div class="spec-val" id="insOwner">Kai</div>
+          </div>
+          <div class="spec-box">
+            <div class="spec-label">预估耗时</div>
+            <div class="spec-val" id="insEta">1.2h</div>
+          </div>
+          <div class="spec-box">
+            <div class="spec-label">校验完成度</div>
+            <div class="spec-val" id="insTaskStat">1 / 3</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="section-title">
+            <span>Verification Checklist</span>
+            <span id="insCheckHint">点击可即时校验</span>
+          </div>
+          <div class="checklist" id="insChecklist"></div>
+        </div>
+
+        <div>
+          <div class="section-title"><span>Artifacts · 交付快照</span></div>
+          <div class="file-row" id="insFiles"></div>
+        </div>
+
+        <div class="log-stream" id="logStream"></div>
+
+        <div class="inspector-foot">
+          <span class="foot-note" id="insFootNote">当前阶段校验通过后可流转至下一节点</span>
+          <button class="btn-primary" id="insActionBtn" style="height: 36px; padding: 0 16px;">确认完成此阶段</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 移动端悬浮控制坞 -->
+  <div class="mobile-dock">
+    <button class="btn-icon" id="mobResetBtn" aria-label="重置">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+      </svg>
+    </button>
+    <button class="btn-primary" id="mobNextBtn">
+      <span id="mobNextText">推进当前节点</span>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12h14" />
+        <path d="m12 5 7 7-7 7" />
+      </svg>
+    </button>
+  </div>
+
+  <!-- 移动端陶瓷白抽屉 -->
+  <div class="sheet-backdrop" id="sheetBackdrop">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div>
+        <span class="node-code" id="sheetCode">STAGE 01</span>
+        <h2 id="sheetTitle" style="font-size: 19px; font-weight: 600; margin: 6px 0;">阶段标题</h2>
+        <p id="sheetDesc" style="font-size: 13px; color: var(--ink-secondary); line-height: 1.55;">描述</p>
+      </div>
+      <div>
+        <div class="section-title"><span>Checklist</span></div>
+        <div class="checklist" id="sheetChecklist"></div>
+      </div>
+      <div>
+        <div class="section-title"><span>Artifacts</span></div>
+        <div class="file-row" id="sheetFiles"></div>
+      </div>
+      <button class="sheet-cta" id="sheetActionBtn">关闭</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toastEl">提示信息</div>
+
+  <script>
+    const initialNodes = [
+      {
+        id: 1,
+        code: "STAGE 01",
+        title: "架构蓝图与技术定调",
+        desc: "确定核心体验架构、高可用指标与极简视觉规范，完成跨团队目标对齐。",
+        owner: "Lin",
+        time: "09:40 完成",
+        eta: 0.5,
+        status: "completed",
+        tasks: [
+          { text: "核心架构评审会议纪要归档", done: true },
+          { text: "确立全端性能预算与安全基线", done: true }
+        ],
+        files: ["Architecture_Spec.pdf", "Core_Metrics.json"]
+      },
+      {
+        id: 2,
+        code: "STAGE 02",
+        title: "Design Tokens 与组件锻造",
+        desc: "构建铂金陶瓷色板、极细描边 Token 与响应式原子组件库。",
+        owner: "Mia",
+        time: "11:15 完成",
+        eta: 0.8,
+        status: "completed",
+        tasks: [
+          { text: "验证 WCAG 对比度与明亮环境可读性", done: true },
+          { text: "发布 UI Kit v2.4 至团队云端", done: true }
+        ],
+        files: ["Platinum_Tokens.fig", "Component_Lib"]
+      },
+      {
+        id: 3,
+        code: "STAGE 03",
+        title: "核心引擎与交互编排",
+        desc: "完成状态流转引擎、丝滑缓动动效以及 PC / 移动端自适应容器联调。",
+        owner: "Kai",
+        time: "正在执行",
+        eta: 1.2,
+        status: "active",
+        tasks: [
+          { text: "实现主从工作台吸顶与状态同步", done: true },
+          { text: "调优移动端 Bottom Sheet 阻尼手感", done: false },
+          { text: "完成全链路边界异常单元测试", done: false }
+        ],
+        files: ["Workflow_Engine.ts", "Motion_Curve.json"]
+      },
+      {
+        id: 4,
+        code: "STAGE 04",
+        title: "灰度压测与体验审计",
+        desc: "在多分辨率真机环境开展 60fps 帧率审计与极端弱网容灾演练。",
+        owner: "Lin",
+        time: "待激活",
+        eta: 0.8,
+        status: "pending",
+        tasks: [
+          { text: "桌面端与 iOS/Android 视口回归", done: false },
+          { text: "首屏渲染耗时 < 400ms 达标校验", done: false }
+        ],
+        files: ["Lighthouse_Audit.html", "QA_Matrix.xlsx"]
+      },
+      {
+        id: 5,
+        code: "STAGE 05",
+        title: "全局签发与生产部署",
+        desc: "生成不可变版本快照、发布变更日志并切换生产环境流量至新版本。",
+        owner: "Mia",
+        time: "待激活",
+        eta: 0.5,
+        status: "pending",
+        tasks: [
+          { text: "生成 Release v2.4 签名校验包", done: false },
+          { text: "生产环境零停机灰度放量完成", done: false }
+        ],
+        files: ["Release_v2.4.tar.gz"]
+      }
+    ];
+
+    const initialLogs = [
+      { msg: "Kai 启动阶段「核心引擎与交互编排」", time: "11:20" },
+      { msg: "Mia 签发「Design Tokens 与组件锻造」", time: "11:15" },
+      { msg: "Lin 归档「架构蓝图与技术定调」", time: "09:40" }
+    ];
+
+    let nodes = JSON.parse(JSON.stringify(initialNodes));
+    let logs = JSON.parse(JSON.stringify(initialLogs));
+    let selectedId = 3;
+    let toastTimer = null;
+
+    const el = id => document.getElementById(id);
+    const isMobile = () => window.innerWidth <= 960;
+
+    function showToast(text) {
+      const t = el("toastEl");
+      t.textContent = text;
+      t.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+    }
+
+    function renderAll() {
+      renderPipeline();
+      renderInspector();
+      renderLogs();
+    }
+
+    function renderPipeline() {
+      const list = el("nodeList");
+      list.innerHTML = "";
+
+      const completed = nodes.filter(n => n.status === "completed").length;
+      const total = nodes.length;
+      const pct = Math.round((completed / total) * 100);
+      const etaLeft = nodes.filter(n => n.status !== "completed").reduce((a, b) => a + b.eta, 0);
+
+      el("stepStat").textContent = `${completed}/${total}`;
+      el("pctStat").textContent = `${pct}%`;
+      el("progressFill").style.width = `${pct}%`;
+      el("etaStat").textContent = etaLeft === 0 ? "0h" : `${etaLeft.toFixed(1)}h`;
+
+      const allDone = completed === total;
+      el("globalStateText").textContent = allDone ? "已全部签发" : "正在执行";
+      el("liveDot").classList.toggle("done", allDone);
+      [el("pcNextBtn"), el("mobNextBtn")].forEach(b => b.classList.toggle("finished", allDone));
+      el("pcNextText").textContent = allDone ? "全链路已交付" : "推进当前节点";
+      el("mobNextText").textContent = allDone ? "全链路已交付" : "推进当前节点";
+
+      nodes.forEach((node, idx) => {
+        const item = document.createElement("div");
+        item.className = `node-item ${node.status} ${node.id === selectedId ? "selected" : ""}`;
+
+        const doneTasks = node.tasks.filter(t => t.done).length;
+        const tagClass = node.status === "completed" ? "tag-done" : node.status === "active" ? "tag-active" : "tag-pending";
+        const tagText = node.status === "completed" ? node.time : node.status === "active" ? "执行中" : "队列中";
+        const dotInner = node.status === "completed"
+          ? `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
+          : "";
+
+        const next = nodes[idx + 1];
+        let lineClass = "spine-line";
+        if (node.status === "completed" && next && next.status !== "pending") lineClass += " done";
+        else if (node.status === "active") lineClass += " flowing";
+
+        item.innerHTML = `
+          <div class="rail-spine">
+            <div class="node-dot ${node.status}">${dotInner}</div>
+            <div class="${lineClass}"></div>
+          </div>
+          <div class="node-card">
+            <div class="card-head">
+              <span class="node-code">${node.code}</span>
+              <span class="state-tag ${tagClass}">${tagText}</span>
+            </div>
+            <div class="node-title">${node.title}</div>
+            <div class="node-summary">${node.desc}</div>
+            <div class="card-meta">
+              <div class="owner-tag">
+                <span class="owner-badge">${node.owner[0]}</span>
+                <span>${node.owner}</span>
+              </div>
+              <span style="font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums;">${doneTasks}/${node.tasks.length} 项</span>
+            </div>
+          </div>
+        `;
+
+        item.querySelector(".node-card").addEventListener("click", () => {
+          selectedId = node.id;
+          renderAll();
+          if (isMobile()) openSheet(node.id);
+        });
+
+        list.appendChild(item);
+      });
+    }
+
+    function buildChecklist(container, node) {
+      container.innerHTML = "";
+      node.tasks.forEach(task => {
+        const row = document.createElement("div");
+        row.className = `check-row ${task.done ? "checked" : ""}`;
+        row.innerHTML = `
+          <div class="check-box">
+            ${task.done ? `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>` : ""}
+          </div>
+          <span class="check-text">${task.text}</span>
+        `;
+        row.addEventListener("click", () => {
+          task.done = !task.done;
+          renderAll();
+          if (el("sheetBackdrop").classList.contains("open")) renderSheetContent(node);
+        });
+        container.appendChild(row);
+      });
+    }
+
+    function filesHtml(files) {
+      return files.map(f => `
+        <div class="file-pill" onclick="showToast('已预览交付物 · ${f}')">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/>
+          </svg>
+          <span>${f}</span>
+        </div>
+      `).join("");
+    }
+
+    function renderInspector() {
+      const node = nodes.find(n => n.id === selectedId) || nodes[0];
+      const done = node.tasks.filter(t => t.done).length;
+
+      el("insCode").textContent = `${node.code} · OWNER ${node.owner.toUpperCase()}`;
+      el("insTitle").textContent = node.title;
+      el("insDesc").textContent = node.desc;
+      el("insOwner").textContent = node.owner;
+      el("insEta").textContent = `${node.eta}h`;
+      el("insTaskStat").textContent = `${done} / ${node.tasks.length}`;
+
+      const badge = el("insBadge");
+      badge.className = `state-tag ${node.status === "completed" ? "tag-done" : node.status === "active" ? "tag-active" : "tag-pending"}`;
+      badge.textContent = node.status === "completed" ? node.time : node.status === "active" ? "正在执行" : "待激活";
+
+      buildChecklist(el("insChecklist"), node);
+      el("insFiles").innerHTML = filesHtml(node.files);
+
+      const actionBtn = el("insActionBtn");
+      const footNote = el("insFootNote");
+      if (node.status === "active") {
+        actionBtn.style.display = "inline-flex";
+        footNote.textContent = "校验清单完成后可直接推进至下一阶段";
+      } else if (node.status === "completed") {
+        actionBtn.style.display = "none";
+        footNote.textContent = `该阶段已于 ${node.time.replace(" 完成", "")} 锁定归档`;
+      } else {
+        actionBtn.style.display = "none";
+        footNote.textContent = "需前置阶段签发完成后自动激活";
+      }
+    }
+
+    function renderLogs() {
+      el("logStream").innerHTML = logs.map(l => `
+        <div class="log-entry">
+          <div class="log-entry-left"><span class="log-dot"></span><span>${l.msg}</span></div>
+          <span class="log-time">${l.time}</span>
+        </div>
+      `).join("");
+    }
+
+    function advanceWorkflow() {
+      const idx = nodes.findIndex(n => n.status === "active");
+      if (idx === -1) {
+        showToast("所有阶段已完成生产签发");
+        return;
+      }
+
+      const now = new Date();
+      const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+
+      const current = nodes[idx];
+      current.status = "completed";
+      current.time = `${time} 完成`;
+      current.tasks.forEach(t => (t.done = true));
+      logs.unshift({ msg: `${current.owner} 签发完成「${current.title}」`, time });
+
+      if (idx + 1 < nodes.length) {
+        const next = nodes[idx + 1];
+        next.status = "active";
+        next.time = "正在执行";
+        selectedId = next.id;
+        logs.unshift({ msg: `管线自动推进至「${next.title}」`, time });
+        showToast(`已流转至 ${next.code}`);
+      } else {
+        showToast("✦ 全链路发布管线已交付");
+      }
+
+      renderAll();
+
+      if (isMobile() && idx + 1 < nodes.length) {
+        setTimeout(() => {
+          const activeEl = document.querySelector(".node-item.active");
+          if (activeEl) activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 160);
+      }
+    }
+
+    function resetWorkflow() {
+      nodes = JSON.parse(JSON.stringify(initialNodes));
+      logs = JSON.parse(JSON.stringify(initialLogs));
+      selectedId = 3;
+      renderAll();
+      showToast("已恢复管线初始状态");
+      if (isMobile()) window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function openSheet(id) {
+      const node = nodes.find(n => n.id === id);
+      if (!node) return;
+      renderSheetContent(node);
+      el("sheetBackdrop").classList.add("open");
+    }
+
+    function renderSheetContent(node) {
+      el("sheetCode").textContent = `${node.code} · ${node.owner}`;
+      el("sheetTitle").textContent = node.title;
+      el("sheetDesc").textContent = node.desc;
+      buildChecklist(el("sheetChecklist"), node);
+      el("sheetFiles").innerHTML = filesHtml(node.files);
+
+      const btn = el("sheetActionBtn");
+      if (node.status === "active") {
+        btn.textContent = "确认完成此阶段";
+        btn.className = "sheet-cta";
+        btn.onclick = () => {
+          closeSheet();
+          setTimeout(advanceWorkflow, 220);
+        };
+      } else {
+        btn.textContent = "关闭预览";
+        btn.className = "sheet-cta secondary";
+        btn.onclick = closeSheet;
+      }
+    }
+
+    function closeSheet() {
+      el("sheetBackdrop").classList.remove("open");
+    }
+
+    el("sheetBackdrop").addEventListener("click", e => {
+      if (e.target === el("sheetBackdrop")) closeSheet();
+    });
+
+    [el("pcNextBtn"), el("mobNextBtn"), el("insActionBtn")].forEach(b =>
+      b.addEventListener("click", advanceWorkflow)
+    );
+    [el("pcResetBtn"), el("mobResetBtn")].forEach(b =>
+      b.addEventListener("click", resetWorkflow)
+    );
+
+    window.addEventListener("keydown", e => {
+      if (isMobile()) return;
+      const idx = nodes.findIndex(n => n.id === selectedId);
+      if (e.key === "ArrowDown" && idx < nodes.length - 1) {
+        e.preventDefault();
+        selectedId = nodes[idx + 1].id;
+        renderAll();
+      } else if (e.key === "ArrowUp" && idx > 0) {
+        e.preventDefault();
+        selectedId = nodes[idx - 1].id;
+        renderAll();
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

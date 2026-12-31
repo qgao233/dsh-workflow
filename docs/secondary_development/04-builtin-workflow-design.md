@@ -2,11 +2,11 @@
 
 > 状态：设计确认稿（待实施）
 >
-> 前置与实施顺序：本文档描述基于对话工作流/评审门禁通用能力构建的**内置流程**（交付物二）。**依赖 [`01-workflow-instance-design.md`](./01-workflow-instance-design.md)（Instance 层）与 [`02-review-gate-workflow-design.md`](./02-review-gate-workflow-design.md)（通用节点与业务能力），实施顺序排在两者之后。**
+> 前置与实施顺序：本文档描述基于对话工作流/评审门禁通用能力构建的**内置流程**（交付物二）。**依赖 [`01-workflow-instance-design.md`](./01-workflow-instance-design.md)（Instance 层）与 [`03-review-gate-workflow-design.md`](./03-review-gate-workflow-design.md)（通用节点与业务能力），实施顺序排在两者之后。**
 
 ## 1. 定位
 
-- 这是本次改造的**第二个交付物**：基于 [`02-review-gate-workflow-design.md`](./02-review-gate-workflow-design.md) 的通用逻辑搭建的一条内置工作流；
+- 这是本次改造的**第二个交付物**：基于 [`03-review-gate-workflow-design.md`](./03-review-gate-workflow-design.md) 的通用逻辑搭建的一条内置工作流；
 - 采用**成熟研发阶段结构**（参考 TeamFlow 的软件研发流水线）：澄清/分诊 → PRD → 可选 UI/UX 设计 → 可选架构规划/脚手架 → 技术方案 → 开发 → QA 测试 → 产品验收；
 - 像当前项目的内置示例一样随包发布（复用 `examples/` 中的只读模板机制：`examples/*.json` + `listExamples`/`readExample`），在工作流库中标记「内置」且只读；
 - 用户打开后修改再保存，会另存为新的自定义工作流文件（不覆盖包内示例）；
@@ -64,7 +64,7 @@
   - QA 节点（审批节点）Agent 预审执行功能测试，输出结构化缺陷（P0-P3 严重级、模块、描述、复现/检测命令、通过判据、建议等）；
   - P0-P2 缺陷判定 `revise` 并打回 `dev` 节点修复，QA 复验最多 2 轮（`maxRounds: 2`）；超过上限转人工确认/终止；
   - P3 作为观察项记录，不阻塞通过；
-  - 缺陷/问题在评审轮次时间线中可追溯（严重级、检测命令、通过判据等可写入 `issues` 的 detail/suggestion 或结构化扩展字段，沿用 02 文档 `verdict/issues` 协议）。
+  - 缺陷/问题在评审轮次时间线中可追溯（严重级、检测命令、通过判据等可写入 `issues` 的 detail/suggestion 或结构化扩展字段，沿用 03 文档 `verdict/issues` 协议）。
 
 ### 3.4 分诊、澄清与档位
 
@@ -121,7 +121,7 @@ type DeveloperStage = {
 - 对话节点、审批节点的字段增加 `stageKey?: string`（引用所选预设阶段目录中的 key）；
 - **内置流程 JSON 只保存 `stageKey` + 少量节点静态配置**（如审批节点额外提示词字面量、`maxRounds`、`revertTargetNodeId`、结构化 criteria/resources 开关），**不内嵌整段阶段提示词/产物契约**；
 - Inspector 选择/展示阶段：调用预设信息接口（如 `POST /dsh-workflow/presets/detail { presetId }`）读取阶段目录摘要（label/role/artifacts/checklist），展示为只读阶段信息；节点保存与实例创建时校验 `stageKey` 必须存在于所选预设的阶段目录中；
-- 节点的 `presetOverrides` 可按 02 文档机制覆盖预设默认项；其中新增可覆盖项 `stagePromptOverrides?: Record<stageKey, string>`（按阶段覆盖提示词文本，`allowedValues` 为阶段目录 key 列表），其余节点字面量配置（如审批 `prompt`）继续可用。
+- 节点的 `presetOverrides` 可按 03 文档机制覆盖预设默认项；其中新增可覆盖项 `stagePromptOverrides?: Record<stageKey, string>`（按阶段覆盖提示词文本，`allowedValues` 为阶段目录 key 列表），其余节点字面量配置（如审批 `prompt`）继续可用。
 
 ### 4.3 运行时解析与注入
 
@@ -129,12 +129,12 @@ type DeveloperStage = {
 2. **阶段解析**：若节点声明 `stageKey`，从 `effectivePresetConfig.stages` 找到阶段定义，校验存在；否则使用无阶段默认配置；
 3. **对话节点会话**：
    - 组合该节点的生效系统提示：`base systemPrompt + commonPolicies + stage.prompt（可被 stagePromptOverrides/节点 systemPrompt/promptAppend 覆盖）+ skills/tools 等有效配置`；
-   - 阶段提示词属于宿主预设组成，按 02 文档 14.11 的「派生预设」机制：以 `developer-mode` 为基底生成节点专属派生预设（id 形如 `developer-mode~<hash>`，hash 包含生效 systemPrompt/promptAppend/skills/tools 即阶段提示词），创建会话时作为 `agentPreset` 使用；无任何组成覆盖且无阶段提示时为原预设 id；
+   - 阶段提示词属于宿主预设组成，按 03 文档 14.11 的「派生预设」机制：以 `developer-mode` 为基底生成节点专属派生预设（id 形如 `developer-mode~<hash>`，hash 包含生效 systemPrompt/promptAppend/skills/tools 即阶段提示词），创建会话时作为 `agentPreset` 使用；无任何组成覆盖且无阶段提示时为原预设 id；
    - 阶段提示词/清单在会话创建时注入生效；节点工作台显示当前阶段角色/产物要求/自检清单摘要（只读）。
 4. **审批节点预审**：
    - 预审提示词由插件构造：节点字面量 `prompt` + 固定 JSON 输出协议 + 上游产出/蓝图快照 + 阶段 `checklist`/`artifacts`/`evidenceRequired` 要求；若节点未显式设 `maxRounds`，采用 `stage.rework.maxRounds`；
-   - QA/acceptance 等角色阶段的特化要求写在该阶段提示词与 checklist 中，预审通过 02 文档的子智能体返回逻辑执行；
-   - 评审结果仍按 02 文档固定 JSON 解析（`verdict/issues/...`）。
+   - QA/acceptance 等角色阶段的特化要求写在该阶段提示词与 checklist 中，预审通过 03 文档的子智能体返回逻辑执行；
+   - 评审结果仍按 03 文档固定 JSON 解析（`verdict/issues/...`）。
 5. **工具/蓝图校验**：`confirm_project_blueprint` 等工具按 `effectivePresetConfig` 的模板/端选项/规则校验，与阶段目录同一份预设配置读取。
 
 ### 4.4 覆盖、审计与 UI
@@ -142,7 +142,7 @@ type DeveloperStage = {
 - **预设级编辑**：阶段目录本体（角色/产物/自检清单/公共约束）由 Phase 3 预设编辑器维护（写入 `presets.json` 用户覆盖）；节点级通过 `presetOverrides.stagePromptOverrides` 做阶段提示词覆盖；
 - **快照与审计**：实例创建时冻结 `definitionSnapshot`（含节点 `stageKey` 与 `presetOverrides`）；实例节点运行态 `nodeStates[nodeId]` 记录 `effectivePresetConfig`、解析到的阶段信息（`stageKey`、阶段角色/产物/清单/提示词版本或快照）、派生预设 id；后续修改预设/节点配置不影响已创建实例；
 - **UI 标记**：节点/实例节点显示阶段 badge（阶段名/角色），被覆盖项显示「已覆盖」并可查看默认值；
-- **降级**：若宿主 `agentPresets.register` 不可用导致派生预设无法创建，按 02 文档 14.11 降级策略处理（同时影响阶段提示词的宿主组成注入方式，需在 Phase 0 验证）。
+- **降级**：若宿主 `agentPresets.register` 不可用导致派生预设无法创建，按 03 文档 14.11 降级策略处理（同时影响阶段提示词的宿主组成注入方式，需在 Phase 0 验证）。
 
 ## 5. 内置流程编排（节点图映射）
 
@@ -192,13 +192,13 @@ type DeveloperStage = {
   - 对话节点与审批节点均可按需预置 `presetOverrides`（包括 `stagePromptOverrides`、systemPrompt/skills/tools 等，前提是预设 `overridable` 声明；不填则继承预设默认）；
   - 审批节点的字面量 `prompt` 补充（评审规则 + 固定 JSON 输出协议）、可选结构化 `criteria` / `resources`、`revertTargetNodeId`、`maxRounds`（QA 节点默认 2）；
   - 资源类审批节点可按需预置 `resources` 要求获取清单；
-- **通过预设引用的模板库/阶段目录**：完整模板、端选项池、资源清单、阶段目录（角色/提示词/产物/自检清单/公共约束）全部由「开发者模式」预设提供（见第 4 节与 02 文档第 9 节）。
+- **通过预设引用的模板库/阶段目录**：完整模板、端选项池、资源清单、阶段目录（角色/提示词/产物/自检清单/公共约束）全部由「开发者模式」预设提供（见第 4 节与 03 文档第 9 节）。
 
 ## 7. 与「开发者模式」预设的关系
 
 - 内置流程节点默认选择 `developer-mode` 预设；该预设需包含流程正常运作所需的约定工具（`confirm_project_blueprint`、`provide_approval_resources` 等）及对应提示词、skill、阶段目录；
-- 「开发者模式」预设的声明、模板库、阶段目录、默认项覆盖与工具注册是通用能力（见 02 文档第 9 节与本文第 4 节），本内置流程只是默认引用它；
-- 若用户在内置流程中切换其他预设：通用能力会校验所选预设存在及其工具能力；缺阶段目录/工具时按 02 文档的降级/提示策略处理（`stageKey` 仅对声明了阶段目录的预设有效）。
+- 「开发者模式」预设的声明、模板库、阶段目录、默认项覆盖与工具注册是通用能力（见 03 文档第 9 节与本文第 4 节），本内置流程只是默认引用它；
+- 若用户在内置流程中切换其他预设：通用能力会校验所选预设存在及其工具能力；缺阶段目录/工具时按 03 文档的降级/提示策略处理（`stageKey` 仅对声明了阶段目录的预设有效）。
 
 ## 8. 与现有内置示例机制的衔接
 
@@ -241,17 +241,17 @@ type DeveloperStage = {
 
 ## 11. 已确认决策
 
-1. **内置流程作为独立交付物**：与通用能力（02 文档）分开维护与实施，排在其后。
+1. **内置流程作为独立交付物**：与通用能力（03 文档）分开维护与实施，排在其后。
 2. **默认预设**：节点默认选择「开发者模式」（`presetId: 'developer-mode'`），通用预设选择能力保留。
 3. **仅静态定义**：内置流程文档只含节点/连线与静态配置，不预置运行时数据。
 4. **实例化运行**：每次发起通过 Instance 层创建独立实例，支持多实例并存。
 5. **发布机制**：复用 `examples/` 内置示例机制（只读模板、另存为新工作流）。
-6. **场景/模板不影响预设与工具集**：沿用 02 文档决策。
+6. **场景/模板不影响预设与工具集**：沿用 03 文档决策。
 7. **阶段映射方式（方式 A）**：每个成熟研发阶段对应「对话节点（角色工作会话）+ 审批节点（Agent 预审 + 人确认门禁）」；QA/acceptance 由审批节点承担。
 8. **研发阶段结构**：采用 8 阶段（triage、prd、design[可选]、scaffold[可选]、tech、dev、qa、acceptance），含角色、阶段提示词、产物契约、完成自检清单、交付证据要求、返工策略、公共约束。
 9. **阶段目录归属**：阶段目录放在「开发者模式」预设中（随包内置数据 + `presets.json` 用户覆盖）；内置流程节点只保存 `stageKey` 引用，不内嵌阶段提示词；
 10. **运行时阶段解析**：`effectivePresetConfig` 解析 `stageKey` 对应阶段，阶段提示词并入节点生效系统提示/派生预设；审批节点预审提示词拼接阶段 checklist/产物/证据要求；实例快照记录解析到的阶段信息与有效配置。
-11. **可覆盖项**：预设 `overridable` 新增 `stagePromptOverrides`（按 stageKey 覆盖阶段提示词），其余 systemPrompt/skills/tools/模板/资源/规则等可覆盖项沿用 02 文档。
+11. **可覆盖项**：预设 `overridable` 新增 `stagePromptOverrides`（按 stageKey 覆盖阶段提示词），其余 systemPrompt/skills/tools/模板/资源/规则等可覆盖项沿用 03 文档。
 12. **QA 闭环**：QA 缺陷结构化（P0-P3、检测命令、通过判据等），`revise` 打回 dev，`maxRounds: 2`，P3 观察；超限转人工。
 13. **澄清/分诊**：入口设 triage 阶段（澄清 blockers + 输出 mode/needDesign/needScaffold/clarifiedRequirement）；随预设提供仅用户可调用的头脑风暴 skill；档位裁剪策略作为预设数据保存，v1 内置流程走 full 链并按 `needDesign`/`needScaffold` 条件跳过可选阶段。
 14. **产物目录**：默认 `<workspace>/docs/dsh-workflow/<instanceId>/<stageKey>/<fileName>`，产品级长期文档 `AGENTS.md`/`memory.md`；路径/文件名可在阶段目录 `artifacts` 配置。

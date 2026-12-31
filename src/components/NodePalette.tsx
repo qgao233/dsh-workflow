@@ -8,11 +8,11 @@
 
 import { useCanvasStore } from '../store/canvas.js'
 import type { WorkflowNodeType } from '../model.js'
+import { NodeGlyph } from './FluentIcons.js'
 
 interface Item {
   kind: WorkflowNodeType
   label: string
-  icon: string
   color: string
 }
 
@@ -20,31 +20,31 @@ const GROUPS: Array<{ group: string; items: Item[] }> = [
   {
     group: '触发',
     items: [
-      { kind: 'trigger', label: '触发器', icon: '▶', color: 'var(--wf-kind-trigger)' },
-      { kind: 'schedule', label: '定时触发', icon: '⏰', color: 'var(--wf-kind-schedule)' },
-      { kind: 'listen', label: '监听', icon: '📡', color: 'var(--wf-kind-listen)' },
+      { kind: 'trigger', label: '触发器', color: 'var(--wf-kind-trigger)' },
+      { kind: 'schedule', label: '定时触发', color: 'var(--wf-kind-schedule)' },
+      { kind: 'listen', label: '监听', color: 'var(--wf-kind-listen)' },
     ],
   },
   {
     group: '处理',
     items: [
-      { kind: 'agent', label: 'Agent', icon: '🤖', color: 'var(--wf-kind-agent)' },
-      { kind: 'code', label: 'Python 脚本', icon: '</>', color: 'var(--wf-kind-code)' },
-      { kind: 'output', label: '输出', icon: '✓', color: 'var(--wf-kind-output)' },
+      { kind: 'agent', label: 'Agent', color: 'var(--wf-kind-agent)' },
+      { kind: 'code', label: 'Python 脚本', color: 'var(--wf-kind-code)' },
+      { kind: 'output', label: '输出', color: 'var(--wf-kind-output)' },
     ],
   },
   {
     group: '逻辑',
     items: [
-      { kind: 'if', label: 'If', icon: '◇', color: 'var(--wf-kind-if)' },
-      { kind: 'switch', label: 'Switch', icon: '⋔', color: 'var(--wf-kind-switch)' },
-      { kind: 'loop', label: 'Loop', icon: '⟳', color: 'var(--wf-kind-loop)' },
-      { kind: 'while', label: 'While', icon: '↻', color: 'var(--wf-kind-while)' },
+      { kind: 'if', label: 'If', color: 'var(--wf-kind-if)' },
+      { kind: 'switch', label: 'Switch', color: 'var(--wf-kind-switch)' },
+      { kind: 'loop', label: 'Loop', color: 'var(--wf-kind-loop)' },
+      { kind: 'while', label: 'While', color: 'var(--wf-kind-while)' },
     ],
   },
   {
     group: '注释',
-    items: [{ kind: 'note', label: '备注', icon: '📝', color: 'var(--wf-kind-note)' }],
+    items: [{ kind: 'note', label: '备注', color: 'var(--wf-kind-note)' }],
   },
 ]
 
@@ -71,7 +71,7 @@ export function NodePalette() {
                 }
               >
                 <span className="wf-palette__icon" style={{ ['--kind' as string]: it.color }}>
-                  {it.icon}
+                  <NodeGlyph kind={it.kind} size={15} />
                 </span>
                 <span className="wf-palette__label">{it.label}</span>
               </div>

@@ -16,19 +16,20 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import type { WorkflowNode, WorkflowNodeType } from '../model.js'
 import { NODE_SIZE } from '../model.js'
+import { NodeGlyph } from '../components/FluentIcons.js'
 
-const KIND_META: Record<WorkflowNodeType, { color: string; icon: string; tag: string }> = {
-  trigger: { color: 'var(--wf-kind-trigger)', icon: '▶', tag: 'TRIGGER' },
-  schedule: { color: 'var(--wf-kind-schedule)', icon: '⏰', tag: 'SCHEDULE' },
-  listen: { color: 'var(--wf-kind-listen)', icon: '📡', tag: 'LISTEN' },
-  agent: { color: 'var(--wf-kind-agent)', icon: '🤖', tag: 'AGENT' },
-  if: { color: 'var(--wf-kind-if)', icon: '◇', tag: 'IF' },
-  switch: { color: 'var(--wf-kind-switch)', icon: '⋔', tag: 'SWITCH' },
-  loop: { color: 'var(--wf-kind-loop)', icon: '⟳', tag: 'LOOP' },
-  while: { color: 'var(--wf-kind-while)', icon: '↻', tag: 'WHILE' },
-  code: { color: 'var(--wf-kind-code)', icon: '</>', tag: 'CODE' },
-  output: { color: 'var(--wf-kind-output)', icon: '✓', tag: 'OUTPUT' },
-  note: { color: 'var(--wf-kind-note)', icon: '📝', tag: 'NOTE' },
+const KIND_META: Record<WorkflowNodeType, { color: string }> = {
+  trigger: { color: 'var(--wf-kind-trigger)' },
+  schedule: { color: 'var(--wf-kind-schedule)' },
+  listen: { color: 'var(--wf-kind-listen)' },
+  agent: { color: 'var(--wf-kind-agent)' },
+  if: { color: 'var(--wf-kind-if)' },
+  switch: { color: 'var(--wf-kind-switch)' },
+  loop: { color: 'var(--wf-kind-loop)' },
+  while: { color: 'var(--wf-kind-while)' },
+  code: { color: 'var(--wf-kind-code)' },
+  output: { color: 'var(--wf-kind-output)' },
+  note: { color: 'var(--wf-kind-note)' },
 }
 
 const HANDLE = 'wf-handle wf-handle--branch'
@@ -92,7 +93,9 @@ export function WorkflowNodeView({ data, selected }: NodeProps<WorkflowNode>) {
     >
       {data.kind === 'note' ? (
         <div className="wf-node__note">
-          <span className="wf-node__note-icon">📝</span>
+          <span className="wf-node__note-icon">
+            <NodeGlyph kind="note" size={14} />
+          </span>
           <div className="wf-node__note-text">{data.text || '点选编辑这个备注'}</div>
         </div>
       ) : (
@@ -104,7 +107,7 @@ export function WorkflowNodeView({ data, selected }: NodeProps<WorkflowNode>) {
             <span className="wf-node__timenote">{data.lastRun.at}</span>
           )}
           <div className="wf-node__icon">
-            {meta.icon}
+            <NodeGlyph kind={data.kind} size={18} />
           </div>
           <div className="wf-node__label">{data.label}</div>
           {isLoop ? (

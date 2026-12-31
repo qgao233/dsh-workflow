@@ -13,6 +13,7 @@
 
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { IconDismiss } from './FluentIcons.js'
 import { overlayHost } from './overlayHost.js'
 
 function Note({ title, children }: { title: string; children: ReactNode }) {
@@ -50,7 +51,7 @@ export function HelpDoc({ onClose }: { onClose: () => void }) {
       <div className="wf-helpdoc__head">
         <div className="wf-helpdoc__title">工作流使用指南</div>
         <button className="wf-helpdoc__close" onClick={onClose} aria-label="关闭">
-          ✕
+          <IconDismiss size={16} />
         </button>
       </div>
       <div className="wf-helpdoc__body">

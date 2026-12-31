@@ -19,12 +19,21 @@ import { AutomationView } from './AutomationView.js'
 import { HelpDoc } from './HelpDoc.js'
 import { WorkspacePicker } from './WorkspacePicker.js'
 import { loadWorkflowFile } from './WorkflowLibrary.js'
+import {
+  IconAutomation,
+  IconChevronLeft,
+  IconChevronRight,
+  IconHelp,
+  IconInstances,
+  IconSettings,
+  IconWorkflows,
+} from './FluentIcons.js'
 
-const NAV_ITEMS: Array<{ key: PrimaryView; label: string; icon: string }> = [
-  { key: 'workflows', label: '工作流', icon: '▤' },
-  { key: 'instances', label: '实例', icon: '▷' },
-  { key: 'automation', label: '自动化', icon: '⏱' },
-  { key: 'presets', label: '预设', icon: '⚙' },
+const NAV_ITEMS: Array<{ key: PrimaryView; label: string; Icon: typeof IconWorkflows }> = [
+  { key: 'workflows', label: '工作流', Icon: IconWorkflows },
+  { key: 'instances', label: '实例', Icon: IconInstances },
+  { key: 'automation', label: '自动化', Icon: IconAutomation },
+  { key: 'presets', label: '预设', Icon: IconSettings },
 ]
 
 export function AppShell({ onExit }: { onExit?: () => void }) {
@@ -82,7 +91,7 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
         </div>
         <div className="wf-appbar__actions">
           <button className="wf-help-btn" onClick={() => setShowHelp(true)} title="使用文档" aria-label="使用文档">
-            ?
+            <IconHelp size={18} />
           </button>
         </div>
       </header>
@@ -95,7 +104,7 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
             title={navCollapsed ? '展开导航' : '折叠导航'}
             aria-label="折叠导航"
           >
-            {navCollapsed ? '»' : '«'}
+            {navCollapsed ? <IconChevronRight size={14} /> : <IconChevronLeft size={14} />}
           </button>
           {NAV_ITEMS.map((item) => (
             <button
@@ -105,7 +114,7 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
               title={item.label}
             >
               <span className="wf-appnav__icon" aria-hidden="true">
-                {item.icon}
+                <item.Icon size={18} />
               </span>
               {!navCollapsed && <span className="wf-appnav__label">{item.label}</span>}
             </button>

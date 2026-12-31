@@ -12,6 +12,7 @@ import { useWorkspaceStore } from '../store/workspaces.js'
 import type { WorkflowDocument } from '../model.js'
 import { WorkspacePicker } from './WorkspacePicker.js'
 import { instanceHttpError } from './instanceUi.js'
+import { IconDismiss } from './FluentIcons.js'
 
 interface WorkflowOption {
   id: string
@@ -121,7 +122,7 @@ export function LaunchInstanceDialog({ onClose, doc, workflowId, workflowName }:
         <div className="wf-modal__head">
           <strong>创建实例</strong>
           <button type="button" className="wf-modal__close" onClick={onClose} aria-label="关闭">
-            ✕
+            <IconDismiss size={16} />
           </button>
         </div>
         <div className="wf-modal__body">

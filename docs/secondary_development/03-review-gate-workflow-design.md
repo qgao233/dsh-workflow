@@ -2,7 +2,7 @@
 
 > 状态：设计确认稿（待实施）
 >
-> 依赖与实施顺序：本文档描述的对话节点、审批节点、蓝图、预审/人确认、资源要求等**通用能力**均构建在 **Instance 层**之上。**先实施 [`01-workflow-instance-design.md`](./01-workflow-instance-design.md) 的 Instance 层（Phase I-0～I-3），再实施本文档的业务阶段。** 基于这套通用逻辑构建的内置流程另见 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md)（排在本档之后）。
+> 依赖与实施顺序：本文档描述的对话节点、审批节点、蓝图、预审/人确认、资源要求等**通用能力**均构建在 **Instance 层**之上。**先实施 [`01-workflow-instance-design.md`](./01-workflow-instance-design.md) 的 Instance 层（Phase I-0～I-3），再实施本文档的业务阶段。** 基于这套通用逻辑构建的内置流程另见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)（排在本档之后）。
 >
 > 目标：在 `dsh-workflow` 插件基础上，把「工作流」改造成以真实工作区会话为工作单元、由评审节点把关质量的 Agent 协作流水线（通用能力部分）。
 
@@ -18,7 +18,7 @@
 - 支持任意多个节点自由编排；
 - **会话/节点可选择运行在哪个预设下**（预设决定提示词、skill、工具），默认 `developer-mode`。
 
-**基于上述通用逻辑构建的内置流程（交付物二）单独成文**，见 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md)。
+**基于上述通用逻辑构建的内置流程（交付物二）单独成文**，见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)。
 
 其余核心特征：
 
@@ -223,7 +223,7 @@ kind: 'chat'
 scene: 'software-engineering'        // 场景选择
 presetId?: string                    // 会话运行的预设；默认 'developer-mode'
 presetOverrides?: Record<string, unknown> // 覆盖所选预设的可覆盖默认项（见 5.1）
-stageKey?: string                    // 可选：引用所选预设阶段目录的阶段 key（如开发者模式的 prd/dev；见 03 文档）
+stageKey?: string                    // 可选：引用所选预设阶段目录的阶段 key（如开发者模式的 prd/dev；见 04 文档）
 conversations: Array<{
   sessionId: string
   title: string
@@ -297,7 +297,7 @@ type PresetDefinition = {
 kind: 'review'
 presetId?: string                    // 审批节点会话运行的预设；默认 'developer-mode'
 presetOverrides?: Record<string, unknown> // 覆盖所选预设的可覆盖默认项（同 5.1，对话/审批节点通用）
-stageKey?: string                    // 可选：引用所选预设阶段目录的阶段 key（如开发者模式的 qa/prd gate；见 03 文档）
+stageKey?: string                    // 可选：引用所选预设阶段目录的阶段 key（如开发者模式的 qa/prd gate；见 04 文档）
 
 // 会话：支持多个对话（与对话节点一致）
 conversations: Array<{ sessionId: string; title: string; source: 'created' | 'existing'; workspaceId: string; presetId: string }>
@@ -454,7 +454,7 @@ revertTargetNodeId?: string | null   // 留空 = 直接上游对话节点；可�
 
 ### 9.2 「开发者模式」预设内容（通用）
 
-- 节点/会话的 `presetId` 默认值为 `developer-mode`；对应会话默认套用「开发者模式」预设（基于该预设的内置流程见 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md)）；
+- 节点/会话的 `presetId` 默认值为 `developer-mode`；对应会话默认套用「开发者模式」预设（基于该预设的内置流程见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)）；
 - 「开发者模式」预设内容包含：
   - 系统提示词；
   - skills；
@@ -463,7 +463,7 @@ revertTargetNodeId?: string | null   // 留空 = 直接上游对话节点；可�
   - 蓝图选择与确认规则（含自定义开关，默认关闭且只读）；
   - 插件工具注册：`confirm_project_blueprint` 等；
   - 可覆盖默认项：`defaults` 与 `overridable` 声明（如默认/可用模板、可用端选项池、默认资源要求、补充提示词、选择规则等），供对话节点在选中该预设后按需覆盖（见 5.1 节）；
-  - 阶段目录（`stages`）：成熟研发阶段结构（角色/阶段提示词/产物契约/自检清单/证据要求/返工策略/公共约束），供内置流程节点通过 `stageKey` 引用，详见 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md) 第 3–4 节。
+  - 阶段目录（`stages`）：成熟研发阶段结构（角色/阶段提示词/产物契约/自检清单/证据要求/返工策略/公共约束），供内置流程节点通过 `stageKey` 引用，详见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md) 第 3–4 节。
 
 ### 9.3 已从宿主代码（deepseek-harness-FORKED）确认的能力
 
@@ -489,9 +489,9 @@ revertTargetNodeId?: string | null   // 留空 = 直接上游对话节点；可�
 
 ## 10. 内置流程（已拆分至独立文档）
 
-基于本文档通用逻辑构建的内置流程作为交付物二单独成文，详见 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md)：
+基于本文档通用逻辑构建的内置流程作为交付物二单独成文，详见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)：
 
-- 其定位、默认预设（`developer-mode`）、预置静态配置、实例化运行方式、验收标准、实施阶段与待细化项均在 03 文档中维护；
+- 其定位、默认预设（`developer-mode`）、预置静态配置、实例化运行方式、验收标准、实施阶段与待细化项均在 04 文档中维护；
 - 本文档只负责通用能力，不包含内置流程的具体节点构成与实现计划。
 
 ## 11. 与现有代码的衔接点
@@ -524,7 +524,7 @@ revertTargetNodeId?: string | null   // 留空 = 直接上游对话节点；可�
 4. 审批节点：Agent 风格字面量配置、读取上游产出 + 蓝图快照、复用子智能体返回逻辑做预审（JSON 解析）、人确认后 `pass / revise`，`revise` 按回退目标注入上游会话并记录轮次；
 5. `pass` 推进下游；画布与运行记录展示蓝图 revision、预审/确认与评审轮次。
 
-> 内置流程的实施阶段与端到端验收（Phase B-0～B-2）见 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md)。
+> 内置流程的实施阶段与端到端验收（Phase B-0～B-2）见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)。
 
 ### Phase 2：资源要求与评审完善
 
@@ -570,7 +570,7 @@ revertTargetNodeId?: string | null   // 留空 = 直接上游对话节点；可�
 18. **会话可选预设**：节点/会话可选择运行在哪个预设下（`presetId` 默认 `developer-mode`）；预设决定提示词/skill/工具。
 19. **预设默认项可在对话节点与审批节点覆盖**：预设通过 `defaults` + `overridable` 声明可覆盖默认项；对话节点和审批节点选中预设（如 `developer-mode`）后均可配置这些默认项，配置后写入节点 `presetOverrides` 覆盖默认值；**系统提示词、skills、tools 等预设默认项也都可以被覆盖**（由预设 `overridable` 声明并限定可选范围），其中宿主预设组成类覆盖通过派生预设（如 `developer-mode~<hash>`）应用于新会话；仅可覆盖项生效，非可覆盖安全开关不可改；合并后的有效配置用于会话/上下文注入、蓝图工具校验、资源要求与评审并记录到实例快照；已有实例按冻结快照不受后续修改影响。
 
-> 交付物二（内置流程）的确认决策见 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md)。
+> 交付物二（内置流程）的确认决策见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)。
 
 ## 14. 实施前细化决策（已确认）
 
@@ -669,7 +669,7 @@ revertTargetNodeId?: string | null   // 留空 = 直接上游对话节点；可�
 - **基础编码工具集**：以宿主 `standard` 预设的编码工具为基线（`@deepseek-ai/dsh-persona`、shell/bash 或 pwsh、`tool-fs`、`tool-fs-search`、`tool-jobs`、`tool-schedule`、`skill-filesystem`、`tool-skill`、`tool-todo`、`tool-web` 等）+ persona 使用开发者模式系统提示词；
 - **skills**：随包发布 `skills/developer-mode/SKILL.md`（包含蓝图沟通/确认流程、模板选择与确认后调用工具的要求），并通过 `skill-filesystem` 的 `customSkillDirs` 挂载；首批 skill 名如 `dsh-workflow-blueprint`；
 - **系统提示词要点**：说明与用户确认需求后再选模板/蓝图；未经用户明确确认不得冻结蓝图；审阅/反馈时遵循固定 JSON 输出协议；不擅自切换预设或引入预设外工具/框架；
-- **默认项声明**：`defaults` 含 systemPrompt、skills、tools、模板/端选项/资源清单/选择规则、阶段目录 `stages`、`commonPolicies`、`modePolicy`；`overridable` 仅开放声明过的项（见 14.10）；阶段目录结构与节点引用机制详见 03 文档第 4 节。
+- **默认项声明**：`defaults` 含 systemPrompt、skills、tools、模板/端选项/资源清单/选择规则、阶段目录 `stages`、`commonPolicies`、`modePolicy`；`overridable` 仅开放声明过的项（见 14.10）；阶段目录结构与节点引用机制详见 04 文档第 4 节。
 
 ### 14.9 `instances/action` 业务载荷与事件枚举
 
@@ -729,4 +729,4 @@ payload: { reason?: string }
   - **其他不相关预设**：阻止选择并提示仅能选择节点预设或其派生预设（需先调整节点预设或另选会话）；
 - 不静默回退；选择结果与 `presetApplied` 写入实例 `nodeStates[nodeId].conversations` 审计。
 
-> 内置流程相关的待细化项见 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md)。
+> 内置流程相关的待细化项见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)。

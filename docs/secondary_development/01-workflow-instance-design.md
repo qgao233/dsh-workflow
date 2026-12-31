@@ -2,7 +2,7 @@
 
 > 状态：设计确认稿（待实施）
 >
-> 前置说明：本文档描述「流程实例（Instance）」层的设计与实施方案，**实施顺序先于 [`02-review-gate-workflow-design.md`](./02-review-gate-workflow-design.md) 与 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md)**。对话节点、审批节点、蓝图、预审/人确认、返工轮次等能力都要挂在这一层的实例运行态之下；本轮只输出文档，暂不改代码。
+> 前置说明：本文档描述「流程实例（Instance）」层的设计与实施方案，**实施顺序先于 [`03-review-gate-workflow-design.md`](./03-review-gate-workflow-design.md) 与 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)**。对话节点、审批节点、蓝图、预审/人确认、返工轮次等能力都要挂在这一层的实例运行态之下；本轮只输出文档，暂不改代码。
 
 ## 1. 背景：为什么需要 Instance 层
 
@@ -91,7 +91,7 @@ type NodeInstanceState = {
     source: 'created' | 'existing'
     workspaceId: string
     includeInSummary?: boolean
-    presetApplied?: 'full' | 'base-only' // 已有会话未应用宿主组成覆盖时记 base-only（见 02 文档 14.12）
+    presetApplied?: 'full' | 'base-only' // 已有会话未应用宿主组成覆盖时记 base-only（见 03 文档 14.12）
   }>
   activeConversationId?: string | null
   effectivePresetConfig?: Record<string, unknown> // 节点生效的预设默认项（defaults ⊕ presetOverrides）快照
@@ -458,7 +458,7 @@ Instance 层带来的不是“加个标签页”，而是需要把现有单页�
 
 - 正式运行统一走「发起实例」；原画布内运行保留为「试运行」，带调试横幅、不建实例不写 run；
 - 旧 `runs/` 记录在「自动化 → 旧运行记录」保留只读查看/回放，不丢失历史；
-- 现有工作流/示例在工作流列表正常打开；新内置流程（03 文档）以实例方式发起；
+- 现有工作流/示例在工作流列表正常打开；新内置流程（04 文档）以实例方式发起；
 - 实例详情只读视图与设计画布共享节点/图形组件，避免两套视觉漂移。
 
 ### 10.11 响应式与可用性
@@ -473,12 +473,12 @@ Instance 层带来的不是“加个标签页”，而是需要把现有单页�
    - 第一阶段保留现有同步 `runDocumentGraph` / 前端手动执行路径与 schedule/listen 行为（或按开关切换），不破坏已有功能与历史；
    - 新 Instance 引擎先承接新流程类型（review-gate 文档中的对话/审批节点），随后逐步把旧自动流程接入为「自动推进的实例」（创建后直接运行至终态），最后下线旧路径。
 2. **现有 run 记录**：保持读取/回放兼容；新实例的自动节点执行记录可选写 run 并带 `instanceId`/`nodeId`；
-3. **内置示例**：现有内置示例继续按旧路径可运行/可试跑；新的内置流程（见 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md)）以实例方式发起；
+3. **内置示例**：现有内置示例继续按旧路径可运行/可试跑；新的内置流程（见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)）以实例方式发起；
 4. **数据目录**：继续在 `$DSH_HOME/dsh-workflow/` 下；旧数据（workflows/runs/schedules/listeners/settings）无需迁移。
 
 ## 12. 与 review-gate 文档的关系
 
-[`02-review-gate-workflow-design.md`](./02-review-gate-workflow-design.md) 描述对话节点、审批节点、预设、蓝图、预审/人确认、资源要求等通用业务能力，[`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md) 描述基于这些能力的内置流程；**这些能力全部构建在本文档的 Instance 层之上**：
+[`03-review-gate-workflow-design.md`](./03-review-gate-workflow-design.md) 描述对话节点、审批节点、预设、蓝图、预审/人确认、资源要求等通用业务能力，[`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md) 描述基于这些能力的内置流程；**这些能力全部构建在本文档的 Instance 层之上**：
 
 - 其原 `runtimeByNode[nodeId]` 运行态改为 `instance.nodeStates[nodeId]`（按 `instanceId` 隔离）；
 - 每个实例拥有独立的会话绑定、节点级蓝图、评审轮次、预审/确认与资源值；
@@ -519,11 +519,11 @@ Instance 层带来的不是“加个标签页”，而是需要把现有单页�
 
 ### 后续：review-gate 阶段
 
-按 [`02-review-gate-workflow-design.md`](./02-review-gate-workflow-design.md) 的 Phase 0/1/2/3 实施，之后再按 [`03-builtin-workflow-design.md`](./03-builtin-workflow-design.md) 的 Phase B-0～B-2 实施内置流程；两者均排在 Instance 层 I-0～I-3 之后。
+按 [`03-review-gate-workflow-design.md`](./03-review-gate-workflow-design.md) 的 Phase 0/1/2/3 实施，之后再按 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md) 的 Phase B-0～B-2 实施内置流程；两者均排在 Instance 层 I-0～I-3 之后。
 
 ## 14. 已确认决策
 
-1. **实施顺序与定位**：Instance 层作为独立前置层先实施；`02-review-gate-workflow-design.md` 的通用业务能力与 `03-builtin-workflow-design.md` 的内置流程均挂在其上。
+1. **实施顺序与定位**：Instance 层作为独立前置层先实施；`03-review-gate-workflow-design.md` 的通用业务能力与 `04-builtin-workflow-design.md` 的内置流程均挂在其上。
 2. **统一方向 + 分步实施**：模型以 Instance 为唯一执行单元设计；实施上先承接含对话/审批节点的流程，旧纯自动工作流暂保留现有同步 run 路径（可开关/按类型分流），后续统一迁移。
 3. **定时/监听并发**：每次触发创建独立实例，默认允许同一任务/同一流程并存多条实例；提供可选的并发上限配置（默认不限制）。监听保留现有事件合并/队列策略。
 4. **手动运行**：设计器顶栏「▶ 试运行」（醒目主按钮 + ▶ 图标）保留就地调试；「＋ 创建实例」只创建 `idle`（未运行）实例并打开实例画布；实例画布「▶ 运行」才开始执行。

@@ -17,6 +17,7 @@ import { Inspector } from './Inspector.js'
 import { NodePalette } from './NodePalette.js'
 import { WorkflowLibrary, WORKFLOW_DRAG_TYPE, loadWorkflowFile } from './WorkflowLibrary.js'
 import { FitViewOnChange } from './FitViewOnChange.js'
+import { IconAdd, IconDismiss, IconFolderOpen } from './FluentIcons.js'
 
 const nodeTypes = { workflow: WorkflowNodeView }
 
@@ -148,17 +149,7 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
             <FitViewOnChange nonce={fitViewNonce} />
             <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
             <Controls />
-            <MiniMap
-              nodeColor={(n) => {
-                const kinds: Record<string, string> = {
-                  trigger: 'var(--wf-kind-trigger)', schedule: 'var(--wf-kind-schedule)', listen: 'var(--wf-kind-listen)',
-                  agent: 'var(--wf-kind-agent)', if: 'var(--wf-kind-if)', switch: 'var(--wf-kind-switch)',
-                  loop: 'var(--wf-kind-loop)', while: 'var(--wf-kind-while)', code: 'var(--wf-kind-code)',
-                  output: 'var(--wf-kind-output)', note: 'var(--wf-kind-note)',
-                }
-                return kinds[(n.data as { kind?: string })?.kind ?? ''] ?? 'var(--wf-muted)'
-              }}
-            />
+            <MiniMap nodeColor="var(--wf-border-strong)" />
           </ReactFlow>
           {viewingRun !== null && (
             <div
@@ -179,13 +170,15 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
               className="wf-canvas__add"
               onClick={() => setOpenPanel((v) => (v === 'nodes' ? null : 'nodes'))}
             >
-              {openPanel === 'nodes' ? '✕' : '➕ 添加节点'}
+              {openPanel === 'nodes' ? <IconDismiss size={15} /> : <IconAdd size={15} />}
+              {openPanel !== 'nodes' && '添加节点'}
             </button>
             <button
               className="wf-canvas__add"
               onClick={() => setOpenPanel((v) => (v === 'workflows' ? null : 'workflows'))}
             >
-              {openPanel === 'workflows' ? '✕' : '📂 工作流'}
+              {openPanel === 'workflows' ? <IconDismiss size={15} /> : <IconFolderOpen size={15} />}
+              {openPanel !== 'workflows' && '工作流'}
             </button>
           </div>
           {openPanel === 'nodes' && <NodePalette />}
