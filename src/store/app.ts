@@ -9,7 +9,7 @@
  */
 import { create } from 'zustand'
 
-export type PrimaryView = 'workflows' | 'instances' | 'automation' | 'presets'
+export type PrimaryView = 'workflows' | 'instances' | 'automation' | 'runs' | 'presets'
 export type WorkflowPane = 'list' | 'designer'
 
 const STORAGE_KEY = 'dsh-workflow:ui-state'
@@ -28,7 +28,11 @@ function readPersisted(): PersistedState | null {
     if (raw === null) return null
     const parsed = JSON.parse(raw) as Partial<PersistedState>
     const view: PrimaryView =
-      parsed.view === 'workflows' || parsed.view === 'instances' || parsed.view === 'automation' || parsed.view === 'presets'
+      parsed.view === 'workflows' ||
+      parsed.view === 'instances' ||
+      parsed.view === 'automation' ||
+      parsed.view === 'runs' ||
+      parsed.view === 'presets'
         ? parsed.view
         : 'instances'
     const workflowPane: WorkflowPane = parsed.workflowPane === 'designer' ? 'designer' : 'list'

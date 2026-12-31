@@ -1,4 +1,4 @@
-export type PrimaryView = 'workflows' | 'instances' | 'automation' | 'presets';
+export type PrimaryView = 'workflows' | 'instances' | 'automation' | 'runs' | 'presets';
 export type WorkflowPane = 'list' | 'designer';
 export interface AppState {
     view: PrimaryView;

@@ -10,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -29,8 +30,11 @@ import { IconDismiss } from './FluentIcons.js'
 import { ResizableSplit } from './ResizableSplit.js'
 import { ActionMoveLayer } from './ActionMoveLayer.js'
 import { dialogConfirm } from './Dialog.js'
+import { Pagination, DEFAULT_PAGE_SIZE } from './Pagination.js'
+import { ListBatchBar } from './ListBatchBar.js'
+import { useListSelection } from './listSelection.js'
 
-const PAGE_SIZE = 50
+const FETCH_LIMIT = 100
 
 interface ActionOverlay {
   kind: 'open' | 'close'
@@ -66,10 +70,12 @@ function CreateInstanceIcon() {
 export function InstanceListView() {
   const openInstance = useAppStore((s) => s.openInstance)
   const [rows, setRows] = useState<InstanceSummary[]>([])
-  const [nextCursor, setNextCursor] = useState<string | undefined>(undefined)
   const [loading, setLoading] = useState(true)
-  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [batchBusy, setBatchBusy] = useState(false)
+  const selection = useListSelection()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [trigger, setTrigger] = useState('')
@@ -90,20 +96,19 @@ export function InstanceListView() {
   const pendingOpenRef = useRef<{ rowId: string; from: DOMRect; row: InstanceSummary } | null>(null)
   const pendingCloseRef = useRef<{ rowId: string; from: DOMRect; row: InstanceSummary } | null>(null)
 
-  const load = useCallback(
-    async (cursor?: string): Promise<void> => {
-      if (cursor === undefined) {
-        setLoading(true)
-        setError('')
-      } else {
-        setLoadingMore(true)
-      }
-      try {
+  const load = useCallback(async (): Promise<void> => {
+    setLoading(true)
+    setError('')
+    try {
+      const all: InstanceSummary[] = []
+      let cursor: string | undefined
+      let guard = 0
+      do {
         const res = await fetch('/dsh-workflow/instances/list', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
-            limit: PAGE_SIZE,
+            limit: FETCH_LIMIT,
             ...(search.trim() === '' ? {} : { search: search.trim() }),
             ...(status === '' ? {} : { status }),
             ...(trigger === '' ? {} : { trigger }),
@@ -119,21 +124,37 @@ export function InstanceListView() {
         }
         if (!res.ok) throw new Error(instanceHttpError(res.status, data.error))
         const list = Array.isArray(data.instances) ? data.instances : []
-        setRows((prev) => (cursor === undefined ? list : [...prev, ...list]))
-        setNextCursor(data.nextCursor)
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
-      } finally {
-        setLoading(false)
-        setLoadingMore(false)
-      }
-    },
-    [search, status, trigger, fromDate, toDate],
-  )
+        all.push(...list)
+        cursor = list.length === 0 ? undefined : data.nextCursor
+        guard += 1
+        if (guard >= 50) cursor = undefined
+      } while (cursor !== undefined && cursor !== '')
+      setRows(all)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoading(false)
+    }
+  }, [search, status, trigger, fromDate, toDate])
 
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, status, trigger, fromDate, toDate])
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
+  const currentPage = Math.min(Math.max(1, page), totalPages)
+  const pagedRows = useMemo(
+    () => rows.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [rows, currentPage, pageSize],
+  )
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
 
   useEffect(() => {
     if (selectedId === '' || rows.some((row) => row.id === selectedId)) return
@@ -304,6 +325,105 @@ export function InstanceListView() {
 
   const selectedRow = rows.find((row) => row.id === selectedId) ?? null
 
+  const batchRun = async (): Promise<void> => {
+    const targets = rows.filter(
+      (row) => selection.selected.has(row.id) && row.status !== 'running' && row.status !== 'waiting',
+    )
+    if (targets.length === 0) return
+    setBatchBusy(true)
+    setError('')
+    const failures: string[] = []
+    for (const row of targets) {
+      try {
+        const res = await fetch('/dsh-workflow/instances/action', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ instanceId: row.id, action: 'run', expectedRevision: row.revision }),
+        })
+        const data = (await res.json().catch(() => ({}))) as { error?: string }
+        if (!res.ok) throw new Error(instanceHttpError(res.status, data.error))
+      } catch (err) {
+        failures.push(`${row.name}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    if (failures.length > 0) setError(`部分运行失败：${failures.join('；')}`)
+    selection.exit()
+    setBatchBusy(false)
+    await load()
+  }
+
+  const batchCancel = async (): Promise<void> => {
+    const targets = rows.filter(
+      (row) => selection.selected.has(row.id) && (row.status === 'running' || row.status === 'waiting'),
+    )
+    if (targets.length === 0) return
+    const ok = await dialogConfirm('批量停止实例', {
+      detail: `确定停止选中的 ${targets.length} 个实例吗？将停止其定时/监听运行时并从运行时移除。`,
+      confirmText: '停止',
+      danger: true,
+    })
+    if (!ok) return
+    setBatchBusy(true)
+    setError('')
+    const failures: string[] = []
+    for (const row of targets) {
+      try {
+        const res = await fetch('/dsh-workflow/instances/action', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ instanceId: row.id, action: 'cancel', payload: { reason: '批量停止' } }),
+        })
+        const data = (await res.json().catch(() => ({}))) as { error?: string }
+        if (!res.ok) throw new Error(instanceHttpError(res.status, data.error))
+      } catch (err) {
+        failures.push(`${row.name}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    if (failures.length > 0) setError(`部分停止失败：${failures.join('；')}`)
+    selection.exit()
+    setBatchBusy(false)
+    await load()
+  }
+
+  const batchDelete = async (): Promise<void> => {
+    const targets = rows.filter(
+      (row) => selection.selected.has(row.id) && row.status !== 'running' && row.status !== 'waiting',
+    )
+    if (targets.length === 0) return
+    const ok = await dialogConfirm('批量删除实例', {
+      detail: `确定删除选中的 ${targets.length} 个实例吗？删除后不可恢复（不影响流程定义）。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+    setBatchBusy(true)
+    setError('')
+    const failures: string[] = []
+    for (const row of targets) {
+      try {
+        const res = await fetch('/dsh-workflow/instances/action', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ instanceId: row.id, action: 'delete' }),
+        })
+        const data = (await res.json().catch(() => ({}))) as { error?: string }
+        if (!res.ok) throw new Error(instanceHttpError(res.status, data.error))
+        if (selectedId === row.id) {
+          setSelectedId('')
+          setOverlay(null)
+          setPreviewActionsVisible(false)
+          setPendingTargetId('')
+        }
+      } catch (err) {
+        failures.push(`${row.name}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    if (failures.length > 0) setError(`部分删除失败：${failures.join('；')}`)
+    selection.exit()
+    setBatchBusy(false)
+    await load()
+  }
+
   const renderActions = (row: InstanceSummary, after?: () => void) => {
     const active = row.status === 'running' || row.status === 'waiting'
     const runnable = row.status !== 'running' && row.status !== 'waiting'
@@ -468,6 +588,11 @@ export function InstanceListView() {
           <button className="wf-btn" onClick={() => void load()} disabled={loading} title="刷新">
             刷新
           </button>
+          {!selection.selecting && (
+            <button className="wf-btn" onClick={selection.enter} disabled={rows.length === 0}>
+              选择
+            </button>
+          )}
           <button className="wf-btn wf-btn--primary" onClick={() => setShowLaunch(true)}>
             <CreateInstanceIcon />
             创建实例
@@ -523,6 +648,45 @@ export function InstanceListView() {
               </div>
             </div>
 
+            {selection.selecting && (
+              <ListBatchBar
+                totalOnPage={pagedRows.length}
+                selectedCount={selection.selected.size}
+                allOnPageSelected={pagedRows.length > 0 && pagedRows.every((row) => selection.selected.has(row.id))}
+                onToggleAll={() => {
+                  const ids = pagedRows.map((row) => row.id)
+                  if (ids.length > 0 && ids.every((id) => selection.selected.has(id))) selection.remove(ids)
+                  else selection.add(ids)
+                }}
+                onExit={selection.exit}
+              >
+                <button
+                  type="button"
+                  className="wf-btn wf-btn--xs"
+                  disabled={batchBusy || !rows.some((row) => selection.selected.has(row.id) && row.status !== 'running' && row.status !== 'waiting')}
+                  onClick={() => void batchRun()}
+                >
+                  批量运行
+                </button>
+                <button
+                  type="button"
+                  className="wf-btn wf-btn--xs"
+                  disabled={batchBusy || !rows.some((row) => selection.selected.has(row.id) && (row.status === 'running' || row.status === 'waiting'))}
+                  onClick={() => void batchCancel()}
+                >
+                  批量停止
+                </button>
+                <button
+                  type="button"
+                  className="wf-btn wf-btn--xs wf-btn--danger"
+                  disabled={batchBusy || !rows.some((row) => selection.selected.has(row.id) && row.status !== 'running' && row.status !== 'waiting')}
+                  onClick={() => void batchDelete()}
+                >
+                  批量删除
+                </button>
+              </ListBatchBar>
+            )}
+
             {error !== '' && <div className="wf-apperror">{error}</div>}
 
             <div className="wf-instlist">
@@ -539,21 +703,43 @@ export function InstanceListView() {
                 </div>
               ) : (
                 <>
-                  {rows.map((row) => (
+                  {pagedRows.map((row) => (
                     <div
                       key={row.id}
-                      className={selectedId === row.id ? 'wf-instrow wf-instrow--selected' : 'wf-instrow'}
+                      className={[
+                        'wf-instrow',
+                        selectedId === row.id ? 'wf-instrow--selected' : '',
+                        selection.selecting ? 'wf-row--selecting' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
                       role="button"
                       tabIndex={0}
-                      onClick={() => selectRow(row)}
+                      onClick={() => {
+                        if (selection.selecting) selection.toggle(row.id)
+                        else selectRow(row)
+                      }}
                       onDoubleClick={() => {
-                        if (!isMobileViewport()) openInstance(row.id)
+                        if (!selection.selecting && !isMobileViewport()) openInstance(row.id)
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') selectRow(row)
+                        if (e.key === 'Enter') {
+                          if (selection.selecting) selection.toggle(row.id)
+                          else selectRow(row)
+                        }
                       }}
                     >
                       <div className="wf-instrow__top">
+                        {selection.selecting && (
+                          <input
+                            type="checkbox"
+                            className="wf-row-checkbox"
+                            checked={selection.selected.has(row.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() => selection.toggle(row.id)}
+                            aria-label={`选择 ${row.name}`}
+                          />
+                        )}
                         <span className="wf-instrow__title-group">
                           <span className="wf-instrow__title" title={`${row.name} · ${row.id}`}>
                             {row.name}
@@ -592,16 +778,19 @@ export function InstanceListView() {
                       </div>
                     </div>
                   ))}
-                  {nextCursor !== undefined && (
-                    <div className="wf-loadmore">
-                      <button className="wf-btn" onClick={() => void load(nextCursor)} disabled={loadingMore}>
-                        {loadingMore ? '加载中…' : '加载更多'}
-                      </button>
-                    </div>
-                  )}
                 </>
               )}
             </div>
+            <Pagination
+              page={currentPage}
+              pageSize={pageSize}
+              total={rows.length}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size)
+                setPage(1)
+              }}
+            />
           </>
         }
       />

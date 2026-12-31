@@ -16,6 +16,7 @@ import { WorkflowListView } from './WorkflowListView.js'
 import { InstanceListView } from './InstanceListView.js'
 import { InstanceDetailView } from './InstanceDetailView.js'
 import { AutomationView } from './AutomationView.js'
+import { RunsView } from './RunsView.js'
 import { HelpDoc } from './HelpDoc.js'
 import { DialogHost } from './Dialog.js'
 import { WorkspacePicker } from './WorkspacePicker.js'
@@ -26,6 +27,7 @@ import {
   IconChevronRight,
   IconHelp,
   IconInstances,
+  IconRuns,
   IconSettings,
   IconWorkflows,
 } from './FluentIcons.js'
@@ -34,6 +36,7 @@ const NAV_ITEMS: Array<{ key: PrimaryView; label: string; Icon: typeof IconWorkf
   { key: 'workflows', label: '工作流', Icon: IconWorkflows },
   { key: 'instances', label: '实例', Icon: IconInstances },
   { key: 'automation', label: '自动化', Icon: IconAutomation },
+  { key: 'runs', label: '运行记录', Icon: IconRuns },
   { key: 'presets', label: '预设', Icon: IconSettings },
 ]
 
@@ -132,6 +135,7 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
             ))}
           {view === 'instances' && (instanceId !== null ? <InstanceDetailView /> : <InstanceListView />)}
           {view === 'automation' && <AutomationView />}
+          {view === 'runs' && <RunsView />}
           {view === 'presets' && (
             <div className="wf-apppage">
               <div className="wf-apppage__head">

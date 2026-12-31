@@ -23,6 +23,9 @@ import { IconDismiss } from './FluentIcons.js'
 import { ResizableSplit } from './ResizableSplit.js'
 import { ActionMoveLayer } from './ActionMoveLayer.js'
 import { dialogConfirm, dialogPrompt } from './Dialog.js'
+import { Pagination, DEFAULT_PAGE_SIZE } from './Pagination.js'
+import { ListBatchBar } from './ListBatchBar.js'
+import { useListSelection } from './listSelection.js'
 import type { WorkflowDocument } from '../model.js'
 
 interface WorkflowRow {
@@ -61,6 +64,9 @@ export function WorkflowListView() {
   const [pendingTargetId, setPendingTargetId] = useState('')
   const [instantRevealId, setInstantRevealId] = useState('')
   const [overlay, setOverlay] = useState<ActionOverlay | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const selection = useListSelection()
 
   const rowActionRefs = useRef(new Map<string, HTMLDivElement | null>())
   const previewActionsRef = useRef<HTMLDivElement | null>(null)
@@ -99,6 +105,21 @@ export function WorkflowListView() {
       return haystack.toLowerCase().includes(q)
     })
   }, [rows, search, source])
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const currentPage = Math.min(Math.max(1, page), totalPages)
+  const paged = useMemo(
+    () => filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize],
+  )
+
+  useEffect(() => {
+    setPage(1)
+  }, [search, source])
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
 
   useEffect(() => {
     if (selectedId === '' || filtered.some((row) => row.id === selectedId)) return
@@ -275,6 +296,42 @@ export function WorkflowListView() {
     reader.readAsText(file)
   }
 
+  const batchDelete = async (): Promise<void> => {
+    const targets = rows.filter((row) => selection.selected.has(row.id) && row.source !== 'template')
+    if (targets.length === 0) return
+    const ok = await dialogConfirm('批量删除工作流', {
+      detail: `确定删除选中的 ${targets.length} 个工作流吗？该操作不可恢复。`,
+      confirmText: '删除',
+      danger: true,
+    })
+    if (!ok) return
+    setError('')
+    const failures: string[] = []
+    for (const row of targets) {
+      try {
+        const res = await fetch('/dsh-workflow/workflow/delete', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: row.id }),
+        })
+        const data = (await res.json().catch(() => ({}))) as { error?: string }
+        if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+        if (useCanvasStore.getState().workflowId === row.id) useCanvasStore.getState().setWorkflowId(null)
+        if (selectedId === row.id) {
+          setSelectedId('')
+          setOverlay(null)
+          setPreviewActionsVisible(false)
+          setPendingTargetId('')
+        }
+      } catch (err) {
+        failures.push(`${row.name}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    if (failures.length > 0) setError(`部分删除失败：${failures.join('；')}`)
+    selection.exit()
+    await refresh()
+  }
+
   const closeSheet = useCallback((): void => {
     setSheetOpen(false)
     setSelectedId('')
@@ -446,6 +503,11 @@ export function WorkflowListView() {
           <button className="wf-btn" onClick={() => void refresh()} disabled={loading}>
             刷新
           </button>
+          {!selection.selecting && (
+            <button className="wf-btn" onClick={selection.enter} disabled={filtered.length === 0}>
+              选择
+            </button>
+          )}
           <label className="wf-btn">
             导入
             <input
@@ -484,6 +546,29 @@ export function WorkflowListView() {
               </select>
             </div>
 
+            {selection.selecting && (
+              <ListBatchBar
+                totalOnPage={paged.length}
+                selectedCount={selection.selected.size}
+                allOnPageSelected={paged.length > 0 && paged.every((row) => selection.selected.has(row.id))}
+                onToggleAll={() => {
+                  const ids = paged.map((row) => row.id)
+                  if (ids.length > 0 && ids.every((id) => selection.selected.has(id))) selection.remove(ids)
+                  else selection.add(ids)
+                }}
+                onExit={selection.exit}
+              >
+                <button
+                  type="button"
+                  className="wf-btn wf-btn--xs wf-btn--danger"
+                  disabled={!rows.some((row) => selection.selected.has(row.id) && row.source !== 'template')}
+                  onClick={() => void batchDelete()}
+                >
+                  批量删除
+                </button>
+              </ListBatchBar>
+            )}
+
             {error !== '' && <div className="wf-apperror">{error}</div>}
 
             <div className="wf-wflist wf-wftable">
@@ -497,21 +582,43 @@ export function WorkflowListView() {
                   </button>
                 </div>
               ) : (
-                filtered.map((row) => (
+                paged.map((row) => (
                   <div
                     key={row.id}
-                    className={selectedId === row.id ? 'wf-wftrow wf-wftrow--selected' : 'wf-wftrow'}
+                    className={[
+                      'wf-wftrow',
+                      selectedId === row.id ? 'wf-wftrow--selected' : '',
+                      selection.selecting ? 'wf-row--selecting' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
                     role="button"
                     tabIndex={0}
-                    onClick={() => selectRow(row)}
+                    onClick={() => {
+                      if (selection.selecting) selection.toggle(row.id)
+                      else selectRow(row)
+                    }}
                     onDoubleClick={() => {
-                      if (!isMobileViewport()) void open(row)
+                      if (!selection.selecting && !isMobileViewport()) void open(row)
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') selectRow(row)
+                      if (e.key === 'Enter') {
+                        if (selection.selecting) selection.toggle(row.id)
+                        else selectRow(row)
+                      }
                     }}
                   >
                     <div className="wf-wftrow__top">
+                      {selection.selecting && (
+                        <input
+                          type="checkbox"
+                          className="wf-row-checkbox"
+                          checked={selection.selected.has(row.id)}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => selection.toggle(row.id)}
+                          aria-label={`选择 ${row.name}`}
+                        />
+                      )}
                       <span className="wf-wftrow__name" title={`${row.name} · ${row.id}`}>
                         {row.name}
                       </span>
@@ -550,6 +657,16 @@ export function WorkflowListView() {
                 ))
               )}
             </div>
+            <Pagination
+              page={currentPage}
+              pageSize={pageSize}
+              total={filtered.length}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size)
+                setPage(1)
+              }}
+            />
           </>
         }
       />

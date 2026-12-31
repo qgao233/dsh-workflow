@@ -58,6 +58,16 @@ export function IconAutomation(props: IconProps) {
   )
 }
 
+export function IconRuns(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M3.2 4.6h13.6M3.2 9.6h7.2M3.2 14.6h5.2" />
+      <circle cx="13.8" cy="13.4" r="3.4" />
+      <path d="M13.8 11.8v1.8l1.2.8" />
+    </Svg>
+  )
+}
+
 export function IconSettings(props: IconProps) {
   return (
     <Svg {...props}>

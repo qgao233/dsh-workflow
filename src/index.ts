@@ -62,7 +62,7 @@ export const inject = ['webServer'] as const
  * so a stale module generation (a host that has not reloaded the plugin yet)
  * is visible in the report instead of being guessed at.
  */
-const BUILD_REVISION = '2026-12-31.7'
+const BUILD_REVISION = '2026-12-31.10'
 
 /**
  * Wall-clock ceiling for one Python code node. The per-node `timeout` (seconds)
@@ -649,6 +649,10 @@ interface RunFile {
   scheduleId?: string
   /** Set when the run was produced inside a workflow instance. */
   instanceId?: string
+  /** How this run originated: canvas trial run, instance run, or legacy workflow task. */
+  runKind?: 'trial' | 'instance' | 'workflow'
+  /** Manual archive flag; archived runs are hidden by default in the run history page. */
+  archived?: boolean
   trigger: 'manual' | 'cron' | 'listen'
   startedAt: string
   durationMs: number
@@ -1450,6 +1454,8 @@ interface RunMeta {
   nodeId?: string
   scheduleId?: string
   instanceId?: string
+  runKind: 'trial' | 'instance' | 'workflow'
+  archived: boolean
   trigger: 'manual' | 'cron' | 'listen'
   startedAt: string
   durationMs: number
@@ -1467,6 +1473,13 @@ function runMeta(run: RunFile): RunMeta {
     ...(run.nodeId === undefined ? {} : { nodeId: run.nodeId }),
     ...(run.scheduleId === undefined ? {} : { scheduleId: run.scheduleId }),
     ...(run.instanceId === undefined ? {} : { instanceId: run.instanceId }),
+    runKind:
+      run.runKind === 'trial' || run.runKind === 'instance'
+        ? run.runKind
+        : run.instanceId !== undefined
+          ? 'instance'
+          : 'workflow',
+    archived: run.archived === true,
     trigger: run.trigger,
     startedAt: run.startedAt,
     durationMs: run.durationMs,
@@ -2504,6 +2517,7 @@ async function runInstanceRuntimeEvent(
     const durationMs = Date.now() - startedMs
     const runFile = runFileFromRecord(record, doc, trigger === 'schedule' ? 'cron' : 'listen', durationMs)
     runFile.instanceId = instance.id
+    runFile.runKind = 'instance'
     if (instance.workflowId !== undefined) runFile.workflowId = instance.workflowId
     runFile.nodeId = nodeId
     persistRun(runFile)
@@ -2667,6 +2681,7 @@ async function advanceInstanceLocked(ctx: Context, instance: WorkflowInstance): 
   const durationMs = Date.now() - startedMs
   const runFile = runFileFromRecord(record, doc, runTriggerOf(instance.trigger), durationMs)
   runFile.instanceId = instance.id
+  runFile.runKind = 'instance'
   if (instance.workflowId !== undefined) runFile.workflowId = instance.workflowId
   if (instance.sourceRef?.scheduleId !== undefined) runFile.scheduleId = instance.sourceRef.scheduleId
   if (instance.sourceRef?.listenerNodeId !== undefined) runFile.nodeId = instance.sourceRef.listenerNodeId
@@ -3331,6 +3346,8 @@ const ROUTES = [
   '/dsh-workflow/listener/runs/clear',
   '/dsh-workflow/listener/logs',
   '/dsh-workflow/runs',
+  '/dsh-workflow/runs/delete',
+  '/dsh-workflow/runs/archive',
   '/dsh-workflow/run-detail',
   '/dsh-workflow/record-run',
   '/dsh-workflow/health',
@@ -4419,6 +4436,79 @@ export function apply(ctx: Context) {
     disposers.push(
       registerSecuredRoute(webServer, {
         kind: 'exact',
+        path: '/dsh-workflow/runs/archive',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const body = (await readJsonBody(request, 256 * 1024)) as { runIds?: unknown; archived?: unknown } | undefined
+            const runIds = Array.isArray(body?.runIds)
+              ? body.runIds.filter((id): id is string => typeof id === 'string' && /^run-[a-z0-9-]+$/i.test(id))
+              : []
+            if (runIds.length === 0) return sendJson(response, 400, { error: 'runIds are required' })
+            const archived = body?.archived === true
+            let updated = 0
+            for (const runId of runIds) {
+              const file = join(runsDir(), `${runId}.json`)
+              const run = readJson<RunFile | undefined>(file, undefined)
+              if (run === undefined || run === null || typeof run !== 'object') continue
+              run.archived = archived
+              try {
+                writeFileSync(file, JSON.stringify(run, null, 2))
+                updated += 1
+              } catch {
+                /* skip runs that cannot be rewritten */
+              }
+            }
+            sendJson(response, 200, { ok: true, updated, archived, runIds })
+          } catch (err) {
+            sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/runs/delete',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const body = (await readJsonBody(request, 256 * 1024)) as { runIds?: unknown } | undefined
+            const runIds = Array.isArray(body?.runIds)
+              ? body.runIds.filter((id): id is string => typeof id === 'string' && /^run-[a-z0-9-]+$/i.test(id))
+              : []
+            if (runIds.length === 0) return sendJson(response, 400, { error: 'runIds are required' })
+            const removed: string[] = []
+            for (const runId of runIds) {
+              const file = join(runsDir(), `${runId}.json`)
+              if (!existsSync(file)) continue
+              try {
+                rmSync(file, { force: true })
+                removed.push(runId)
+              } catch {
+                /* a run that cannot be deleted is not worth failing the whole batch */
+              }
+            }
+            if (removed.length > 0) {
+              const gone = new Set(removed)
+              saveRuns(loadRuns().filter((entry) => !gone.has(entry.id)))
+            }
+            sendJson(response, 200, { ok: true, deleted: removed.length, runIds: removed })
+          } catch (err) {
+            sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
         path: '/dsh-workflow/run-detail',
         handler: async (request, response) => {
           if (rejectNonPost(request, response)) return
@@ -4451,11 +4541,13 @@ export function apply(ctx: Context) {
             const body = (await readJsonBody(request, 1024 * 1024)) as
               | {
                   workflowName?: unknown
+                  workflowId?: unknown
                   doc?: unknown
                   nodes?: unknown
                   output?: unknown
                   startedAt?: unknown
                   durationMs?: unknown
+                  runKind?: unknown
                 }
               | undefined
             const doc =
@@ -4497,6 +4589,8 @@ export function apply(ctx: Context) {
               runId: newRunId(),
               workflowName,
               workflowKey: workflowKeyOf(workflowName),
+              ...(typeof body?.workflowId === 'string' && body.workflowId !== '' ? { workflowId: body.workflowId } : {}),
+              runKind: body?.runKind === 'trial' ? 'trial' : 'workflow',
               trigger: 'manual',
               startedAt:
                 typeof body?.startedAt === 'string' && body.startedAt.length > 0

@@ -29,7 +29,9 @@ export interface StoredRun {
     runId: string;
     instanceId?: string;
     workflowName: string;
-    trigger: 'manual' | 'cron';
+    runKind?: 'trial' | 'instance' | 'workflow';
+    archived?: boolean;
+    trigger: 'manual' | 'cron' | 'listen';
     startedAt: string;
     durationMs: number;
     status: 'ok' | 'error';
@@ -40,7 +42,7 @@ export interface StoredRun {
 export interface ViewingRun {
     runId: string;
     workflowName: string;
-    trigger: 'manual' | 'cron';
+    trigger: 'manual' | 'cron' | 'listen';
     startedAt: string;
     status: 'ok' | 'error';
 }

@@ -12,6 +12,7 @@ type IconProps = SVGProps<SVGSVGElement> & {
 export declare function IconWorkflows(props: IconProps): import("react").JSX.Element;
 export declare function IconInstances(props: IconProps): import("react").JSX.Element;
 export declare function IconAutomation(props: IconProps): import("react").JSX.Element;
+export declare function IconRuns(props: IconProps): import("react").JSX.Element;
 export declare function IconSettings(props: IconProps): import("react").JSX.Element;
 export declare function IconHelp(props: IconProps): import("react").JSX.Element;
 export declare function IconChevronLeft(props: IconProps): import("react").JSX.Element;

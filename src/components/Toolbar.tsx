@@ -120,6 +120,8 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
         return
       }
     }
+    const trialStartedAt = new Date().toISOString()
+    const trialStartedMs = performance.now()
     const byId = new Map(nodes.map((n) => [n.id, n]))
     const edgesFrom = (id: string): typeof edges => edges.filter((e) => e.source === id)
 
@@ -402,7 +404,40 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       await dialogAlert('工作流没有可执行的节点')
       return
     }
-    useCanvasStore.getState().setTrialRunAt(new Date().toLocaleTimeString())
+    const afterState = useCanvasStore.getState()
+    const trialNodes = afterState.nodes.flatMap((node) => {
+      const run = node.data.lastRun
+      if (run === undefined) return []
+      return [
+        {
+          id: node.id,
+          kind: node.data.kind,
+          label: node.data.label,
+          status: run.error !== undefined ? 'error' : 'ok',
+          ms: run.duration ?? 0,
+          ...(run.value === undefined ? {} : { output: run.value }),
+          ...(run.error === undefined ? {} : { error: run.error }),
+          ...(run.logs.length > 0 ? { logs: run.logs } : {}),
+          ...(run.attempts !== undefined && run.attempts.length > 0 ? { attempts: run.attempts } : {}),
+        },
+      ]
+    })
+    if (trialNodes.length > 0) {
+      void fetch('/dsh-workflow/record-run', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          workflowName: afterState.workflowName,
+          ...(afterState.workflowId !== null ? { workflowId: afterState.workflowId } : {}),
+          doc: afterState.exportDocument(),
+          nodes: trialNodes,
+          startedAt: trialStartedAt,
+          durationMs: Math.round(performance.now() - trialStartedMs),
+          runKind: 'trial',
+        }),
+      }).catch((err) => console.warn('[dsh-workflow] record trial run failed:', err))
+    }
+    afterState.setTrialRunAt(new Date().toLocaleTimeString())
   }
 
   /**
