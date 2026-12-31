@@ -1,7 +1,7 @@
 {
   "name": "dsh-workflow",
   "version": "0.2.0",
-  "description": "Visual workflow builder for DSH: drag-and-drop canvas to orchestrate tool calls, sub-agents, and conditional branches, powered by React Flow.",
+  "description": "Visual workflow canvas for DSH: orchestrate sub-agents, ESM JS scripts, condition branches, loops, schedules and listeners as a node graph, with workflow definitions, instances and run history.",
   "icon": "icon.svg",
   "type": "module",
   "main": "lib/index.js",
@@ -33,7 +33,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node scripts/build-client.mjs && vite build",
+    "build": "node scripts/sync-locale.mjs && tsc -p tsconfig.json && node scripts/build-client.mjs && vite build",
     "build:client": "node scripts/build-client.mjs",
     "dev": "vite",
     "typecheck": "tsc -p tsconfig.json --noEmit",

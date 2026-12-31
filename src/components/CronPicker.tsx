@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Human-friendly cron builder for schedule nodes. Internally it always
  * produces the same cron expression stored in the node data. 5-field values
@@ -111,23 +112,23 @@ export function parseCron(value: string): CronPickerState | null {
   return null
 }
 
-const WEEKDAYS: Array<{ value: number; label: string }> = [
-  { value: 1, label: '周一' },
-  { value: 2, label: '周二' },
-  { value: 3, label: '周三' },
-  { value: 4, label: '周四' },
-  { value: 5, label: '周五' },
-  { value: 6, label: '周六' },
-  { value: 0, label: '周日' },
+const WEEKDAYS: Array<{ value: number; get label(): string }> = [
+  { value: 1, get label() { return tr("周一") } },
+  { value: 2, get label() { return tr("周二") } },
+  { value: 3, get label() { return tr("周三") } },
+  { value: 4, get label() { return tr("周四") } },
+  { value: 5, get label() { return tr("周五") } },
+  { value: 6, get label() { return tr("周六") } },
+  { value: 0, get label() { return tr("周日") } },
 ]
 
-const FREQUENCY_OPTIONS: Array<{ value: CronFrequency; label: string }> = [
-  { value: 'seconds', label: '每隔 N 秒' },
-  { value: 'minutes', label: '每隔 N 分钟' },
-  { value: 'hourly', label: '每小时' },
-  { value: 'daily', label: '每天' },
-  { value: 'weekly', label: '每周' },
-  { value: 'monthly', label: '每月' },
+const FREQUENCY_OPTIONS: Array<{ value: CronFrequency; get label(): string }> = [
+  { value: 'seconds', get label() { return tr("每隔 N 秒") } },
+  { value: 'minutes', get label() { return tr("每隔 N 分钟") } },
+  { value: 'hourly', get label() { return tr("每小时") } },
+  { value: 'daily', get label() { return tr("每天") } },
+  { value: 'weekly', get label() { return tr("每周") } },
+  { value: 'monthly', get label() { return tr("每月") } },
 ]
 
 function SecondsSelect({ value, onChange }: { value: number; onChange: (next: number) => void }) {
@@ -139,8 +140,7 @@ function SecondsSelect({ value, onChange }: { value: number; onChange: (next: nu
     >
       {Array.from({ length: 60 }, (_, i) => (
         <option key={i} value={i}>
-          {i} 秒
-        </option>
+          {i} {tr("秒")}</option>
       ))}
     </select>
   )
@@ -186,7 +186,7 @@ export function CronPicker({
     <div className="wf-cron-picker" onMouseDown={stop}>
       <div className="wf-cron-picker__row">
         <label className="wf-cron-picker__control">
-          <span>频率</span>
+          <span>{tr("频率")}</span>
           <select
             className="wf-node__select nodrag nopan"
             value={state.frequency}
@@ -201,7 +201,7 @@ export function CronPicker({
         </label>
         {state.frequency === 'hourly' && (
           <label className="wf-cron-picker__control">
-            <span>分钟</span>
+            <span>{tr("分钟")}</span>
             <select
               className="wf-node__select nodrag nopan"
               value={state.minute}
@@ -209,15 +209,14 @@ export function CronPicker({
             >
               {Array.from({ length: 60 }, (_, i) => (
                 <option key={i} value={i}>
-                  {i} 分
-                </option>
+                  {i} {tr("分")}</option>
               ))}
             </select>
           </label>
         )}
         {showTime && (
           <label className="wf-cron-picker__control">
-            <span>时间（时:分:秒）</span>
+            <span>{tr("时间（时:分:秒）")}</span>
             <input
               className="wf-node__input nodrag nopan"
               type="time"
@@ -238,7 +237,7 @@ export function CronPicker({
       </div>
       {(state.frequency === 'seconds' || state.frequency === 'minutes') && (
         <label className="wf-cron-picker__control">
-          <span>{state.frequency === 'seconds' ? '每隔（秒）' : '每隔（分钟）'}</span>
+          <span>{state.frequency === 'seconds' ? tr("每隔（秒）") : tr("每隔（分钟）")}</span>
           <input
             className="wf-node__input nodrag nopan"
             type="number"
@@ -256,13 +255,13 @@ export function CronPicker({
       )}
       {state.frequency === 'hourly' && (
         <label className="wf-cron-picker__control">
-          <span>秒</span>
+          <span>{tr("秒")}</span>
           <SecondsSelect value={state.second} onChange={(second) => update({ second })} />
         </label>
       )}
       {state.frequency === 'weekly' && (
         <label className="wf-cron-picker__control">
-          <span>星期</span>
+          <span>{tr("星期")}</span>
           <select
             className="wf-node__select nodrag nopan"
             value={state.weekday}
@@ -278,7 +277,7 @@ export function CronPicker({
       )}
       {state.frequency === 'monthly' && (
         <label className="wf-cron-picker__control">
-          <span>日期</span>
+          <span>{tr("日期")}</span>
           <select
             className="wf-node__select nodrag nopan"
             value={state.day}
@@ -286,18 +285,17 @@ export function CronPicker({
           >
             {Array.from({ length: 31 }, (_, i) => (
               <option key={i + 1} value={i + 1}>
-                每月 {i + 1} 日
-              </option>
+                {tr("每月")} {i + 1} {tr("日")}</option>
             ))}
           </select>
         </label>
       )}
       <div className="wf-cron-picker__preview">
-        <span>Cron 表达式</span>
+        <span>{tr("Cron 表达式")}</span>
         <code>{value.trim() === '' ? buildCron(state) : value}</code>
       </div>
       {parseCron(value) === null && value.trim() !== '' && (
-        <div className="wf-cron-picker__hint">当前为较复杂的自定义表达式，修改上面的选择后将覆盖为新规则。</div>
+        <div className="wf-cron-picker__hint">{tr("当前为较复杂的自定义表达式，修改上面的选择后将覆盖为新规则。")}</div>
       )}
     </div>
   )

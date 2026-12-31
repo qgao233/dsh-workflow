@@ -1,3 +1,4 @@
+import { tr, useLocaleRevision } from '../i18n/index.js'
 /**
  * A single workflow node card rendered on the canvas.
  *
@@ -60,29 +61,29 @@ interface EditorField {
   control: ReactNode
 }
 
-const TIMEZONE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: '', label: '系统默认时区' },
-  { value: 'UTC', label: 'UTC (协调世界时)' },
-  { value: 'Asia/Shanghai', label: 'Asia/Shanghai (北京 UTC+8)' },
-  { value: 'Asia/Hong_Kong', label: 'Asia/Hong_Kong (香港 UTC+8)' },
-  { value: 'Asia/Taipei', label: 'Asia/Taipei (台北 UTC+8)' },
-  { value: 'Asia/Tokyo', label: 'Asia/Tokyo (东京 UTC+9)' },
-  { value: 'Asia/Seoul', label: 'Asia/Seoul (首尔 UTC+9)' },
-  { value: 'Asia/Singapore', label: 'Asia/Singapore (新加坡 UTC+8)' },
-  { value: 'Asia/Bangkok', label: 'Asia/Bangkok (曼谷 UTC+7)' },
-  { value: 'Asia/Kolkata', label: 'Asia/Kolkata (印度 UTC+5:30)' },
-  { value: 'Asia/Dubai', label: 'Asia/Dubai (迪拜 UTC+4)' },
-  { value: 'Europe/London', label: 'Europe/London (伦敦 UTC+0/+1)' },
-  { value: 'Europe/Paris', label: 'Europe/Paris (巴黎 UTC+1/+2)' },
-  { value: 'Europe/Berlin', label: 'Europe/Berlin (柏林 UTC+1/+2)' },
-  { value: 'Europe/Moscow', label: 'Europe/Moscow (莫斯科 UTC+3)' },
-  { value: 'America/New_York', label: 'America/New_York (纽约 UTC-5/-4)' },
-  { value: 'America/Chicago', label: 'America/Chicago (芝加哥 UTC-6/-5)' },
-  { value: 'America/Denver', label: 'America/Denver (丹佛 UTC-7/-6)' },
-  { value: 'America/Los_Angeles', label: 'America/Los_Angeles (洛杉矶 UTC-8/-7)' },
-  { value: 'America/Sao_Paulo', label: 'America/Sao_Paulo (圣保罗 UTC-3)' },
-  { value: 'Australia/Sydney', label: 'Australia/Sydney (悉尼 UTC+10/+11)' },
-  { value: 'Pacific/Auckland', label: 'Pacific/Auckland (奥克兰 UTC+12/+13)' },
+const TIMEZONE_OPTIONS: Array<{ value: string; get label(): string }> = [
+  { value: '', get label() { return tr("系统默认时区") } },
+  { value: 'UTC', get label() { return tr("UTC (协调世界时)") } },
+  { value: 'Asia/Shanghai', get label() { return tr("Asia/Shanghai (北京 UTC+8)") } },
+  { value: 'Asia/Hong_Kong', get label() { return tr("Asia/Hong_Kong (香港 UTC+8)") } },
+  { value: 'Asia/Taipei', get label() { return tr("Asia/Taipei (台北 UTC+8)") } },
+  { value: 'Asia/Tokyo', get label() { return tr("Asia/Tokyo (东京 UTC+9)") } },
+  { value: 'Asia/Seoul', get label() { return tr("Asia/Seoul (首尔 UTC+9)") } },
+  { value: 'Asia/Singapore', get label() { return tr("Asia/Singapore (新加坡 UTC+8)") } },
+  { value: 'Asia/Bangkok', get label() { return tr("Asia/Bangkok (曼谷 UTC+7)") } },
+  { value: 'Asia/Kolkata', get label() { return tr("Asia/Kolkata (印度 UTC+5:30)") } },
+  { value: 'Asia/Dubai', get label() { return tr("Asia/Dubai (迪拜 UTC+4)") } },
+  { value: 'Europe/London', get label() { return tr("Europe/London (伦敦 UTC+0/+1)") } },
+  { value: 'Europe/Paris', get label() { return tr("Europe/Paris (巴黎 UTC+1/+2)") } },
+  { value: 'Europe/Berlin', get label() { return tr("Europe/Berlin (柏林 UTC+1/+2)") } },
+  { value: 'Europe/Moscow', get label() { return tr("Europe/Moscow (莫斯科 UTC+3)") } },
+  { value: 'America/New_York', get label() { return tr("America/New_York (纽约 UTC-5/-4)") } },
+  { value: 'America/Chicago', get label() { return tr("America/Chicago (芝加哥 UTC-6/-5)") } },
+  { value: 'America/Denver', get label() { return tr("America/Denver (丹佛 UTC-7/-6)") } },
+  { value: 'America/Los_Angeles', get label() { return tr("America/Los_Angeles (洛杉矶 UTC-8/-7)") } },
+  { value: 'America/Sao_Paulo', get label() { return tr("America/Sao_Paulo (圣保罗 UTC-3)") } },
+  { value: 'Australia/Sydney', get label() { return tr("Australia/Sydney (悉尼 UTC+10/+11)") } },
+  { value: 'Pacific/Auckland', get label() { return tr("Pacific/Auckland (奥克兰 UTC+12/+13)") } },
 ]
 
 function DotsIcon() {
@@ -95,7 +96,30 @@ function DotsIcon() {
   )
 }
 
+function FullscreenNodeIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {active ? (
+        <path d="M9 4v3.5A1.5 1.5 0 0 1 7.5 9H4M15 4v3.5A1.5 1.5 0 0 0 16.5 9H20M9 20v-3.5A1.5 1.5 0 0 0 7.5 15H4M15 20v-3.5a1.5 1.5 0 0 1 1.5-1.5H20" />
+      ) : (
+        <path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15" />
+      )}
+    </svg>
+  )
+}
+
 export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>) {
+  useLocaleRevision()
   const { collapsed: globalCollapsed, editable = true } = useContext(NodeDisplayContext)
   const updateNodeData = useCanvasStore((s) => s.updateNodeData)
   const select = useCanvasStore((s) => s.select)
@@ -106,12 +130,23 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
   const liveSizeRef = useRef<{ w: number; h: number } | null>(null)
   const [models, setModels] = useState<AgentModelOption[]>([])
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const moreRef = useRef<HTMLButtonElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     setLocalCollapsed(null)
   }, [globalCollapsed])
+
+  useEffect(() => {
+    if (!fullscreen) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setFullscreen(false)
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [fullscreen])
 
   useEffect(() => {
     if (menuPos === null) return
@@ -265,20 +300,30 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
       onChange={(e) => onChange(e.target.value)}
       onMouseDown={(e) => e.stopPropagation()}
     >
-      <option value="stop">停止分支</option>
-      <option value="continue">继续用空值</option>
+      <option value="stop">{tr("停止分支")}</option>
+      <option value="continue">{tr("继续用空值")}</option>
+    </select>
+  )
+  const languageSelect = (): ReactNode => (
+    <select
+      className="wf-node__select nodrag nopan"
+      value="esm-js"
+      onChange={(e) => patch({ language: e.target.value })}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <option value="esm-js">ESM JS</option>
     </select>
   )
 
   const fields: EditorField[] = [
     {
       key: 'label',
-      label: '名称',
+      label: tr("名称"),
       control: (
         <input
           className="wf-node__input wf-node__input--title nodrag nopan"
           value={data.label}
-          aria-label="节点名称"
+          aria-label={tr("节点名称")}
           onChange={(e) => patch({ label: e.target.value })}
           onMouseDown={(e) => e.stopPropagation()}
         />
@@ -287,11 +332,11 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
   ]
   switch (data.kind) {
     case 'trigger':
-      fields.push({ key: 'text', label: '触发文本', control: textarea(data.text, (v) => patch({ text: v }), 2) })
+      fields.push({ key: 'text', label: tr("触发文本"), control: textarea(data.text, (v) => patch({ text: v }), 2) })
       break
     case 'schedule':
       fields.push(
-        { key: 'text', label: '任务文字', control: textarea(data.text, (v) => patch({ text: v }), 2) },
+        { key: 'text', label: tr("任务文字"), control: textarea(data.text, (v) => patch({ text: v }), 2) },
         {
           key: 'cron',
           label: 'Cron',
@@ -308,8 +353,7 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
                     setCronMode('expr')
                   }}
                 >
-                  表达式
-                </button>
+                  {tr("表达式")}</button>
                 <button
                   type="button"
                   className={cronMode === 'picker' ? 'is-active' : ''}
@@ -319,8 +363,7 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
                     setCronMode('picker')
                   }}
                 >
-                  人性化
-                </button>
+                  {tr("人性化")}</button>
               </div>
             </div>
           ),
@@ -333,7 +376,7 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
         },
         {
           key: 'timezone',
-          label: '时区',
+          label: tr("时区"),
           control: (
             <select
               className="wf-node__select nodrag nopan"
@@ -358,15 +401,16 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
       break
     case 'listen':
       fields.push(
-        { key: 'minIntervalMs', label: '最小触发间隔（ms）', control: input(data.minIntervalMs, (v) => patch({ minIntervalMs: v }), '500') },
-        { key: 'code', label: '监听脚本', control: textarea(data.code, (v) => patch({ code: v, lastRun: undefined }), 4) },
+        { key: 'minIntervalMs', label: tr("最小触发间隔（ms）"), control: input(data.minIntervalMs, (v) => patch({ minIntervalMs: v }), '500') },
+        { key: 'language', label: tr("语言类型"), control: languageSelect() },
+        { key: 'code', label: tr("监听脚本"), control: textarea(data.code, (v) => patch({ code: v, lastRun: undefined }), 4, tr("// ESM JS: console.log(...) 每行触发一次")) },
       )
       break
     case 'agent':
       fields.push(
         {
           key: 'model',
-          label: '模型',
+          label: tr("模型"),
           control: (
             <select
               className="wf-node__select nodrag nopan"
@@ -374,7 +418,7 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
               onChange={(e) => patch({ model: e.target.value })}
               onMouseDown={(e) => e.stopPropagation()}
             >
-              <option value="">官方默认（继承）</option>
+              <option value="">{tr("官方默认（继承）")}</option>
               {data.model !== undefined && data.model !== '' && !models.some((m) => `${m.provider}|${m.id}` === data.model) && (
                 <option value={data.model}>{data.model}</option>
               )}
@@ -387,16 +431,16 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
           ),
         },
         { key: 'prompt', label: 'System Prompt', control: textarea(data.prompt, (v) => patch({ prompt: v }), 3) },
-        { key: 'timeout', label: '运行超时（秒）', control: input(data.timeout, (v) => patch({ timeout: v }), '60') },
-        { key: 'onError', label: '失败时行为', control: onErrorSelect(data.onError, (v) => patch({ onError: v })) },
+        { key: 'timeout', label: tr("运行超时（秒）"), control: input(data.timeout, (v) => patch({ timeout: v }), '60') },
+        { key: 'onError', label: tr("失败时行为"), control: onErrorSelect(data.onError, (v) => patch({ onError: v })) },
       )
       break
     case 'if':
-      fields.push({ key: 'condition', label: '条件', control: input(data.condition, (v) => patch({ condition: v }), 'result.ok === true') })
+      fields.push({ key: 'condition', label: tr("条件"), control: input(data.condition, (v) => patch({ condition: v }), 'result.ok === true') })
       break
     case 'switch':
       fields.push(
-        { key: 'condition', label: '判断表达式', control: input(data.condition, (v) => patch({ condition: v }), 'result.kind') },
+        { key: 'condition', label: tr("判断表达式"), control: input(data.condition, (v) => patch({ condition: v }), 'result.kind') },
         { key: 'cases', label: 'Case', control: input(data.cases, (v) => patch({ cases: v }), 'a, b, c') },
       )
       break
@@ -404,7 +448,7 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
       fields.push(
         {
           key: 'mode',
-          label: '循环方式',
+          label: tr("循环方式"),
           control: (
             <select
               className="wf-node__select nodrag nopan"
@@ -412,50 +456,51 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
               onChange={(e) => patch({ mode: e.target.value })}
               onMouseDown={(e) => e.stopPropagation()}
             >
-              <option value="items">遍历数组 (items)</option>
-              <option value="count">固定次数 (count)</option>
+              <option value="items">{tr("遍历数组 (items)")}</option>
+              <option value="count">{tr("固定次数 (count)")}</option>
             </select>
           ),
         },
         data.mode === 'count'
-          ? { key: 'count', label: '次数', control: input(data.count, (v) => patch({ count: v }), '5') }
-          : { key: 'itemsExpr', label: '数组表达式', control: input(data.itemsExpr, (v) => patch({ itemsExpr: v }), 'JSON.parse(result)') },
-        { key: 'maxIters', label: '次数上限', control: input(data.maxIters, (v) => patch({ maxIters: v }), '100') },
-        { key: 'collect', label: '收集结果', control: checkbox(data.collect ?? false, (v) => patch({ collect: v }), '收集每轮结果成数组') },
+          ? { key: 'count', label: tr("次数"), control: input(data.count, (v) => patch({ count: v }), '5') }
+          : { key: 'itemsExpr', label: tr("数组表达式"), control: input(data.itemsExpr, (v) => patch({ itemsExpr: v }), 'JSON.parse(result)') },
+        { key: 'maxIters', label: tr("次数上限"), control: input(data.maxIters, (v) => patch({ maxIters: v }), '100') },
+        { key: 'collect', label: tr("收集结果"), control: checkbox(data.collect ?? false, (v) => patch({ collect: v }), tr("收集每轮结果成数组")) },
       )
       break
     case 'while':
       fields.push(
-        { key: 'condition', label: '继续条件', control: input(data.condition, (v) => patch({ condition: v }), 'Number(result) < 5') },
-        { key: 'maxIters', label: '次数上限', control: input(data.maxIters, (v) => patch({ maxIters: v }), '100') },
-        { key: 'collect', label: '收集结果', control: checkbox(data.collect ?? false, (v) => patch({ collect: v }), '收集每轮结果成数组') },
+        { key: 'condition', label: tr("继续条件"), control: input(data.condition, (v) => patch({ condition: v }), 'Number(result) < 5') },
+        { key: 'maxIters', label: tr("次数上限"), control: input(data.maxIters, (v) => patch({ maxIters: v }), '100') },
+        { key: 'collect', label: tr("收集结果"), control: checkbox(data.collect ?? false, (v) => patch({ collect: v }), tr("收集每轮结果成数组")) },
       )
       break
     case 'code':
       fields.push(
-        { key: 'timeout', label: '运行超时（秒）', control: input(data.timeout, (v) => patch({ timeout: v }), '30') },
-        { key: 'onError', label: '失败时行为', control: onErrorSelect(data.onError, (v) => patch({ onError: v })) },
-        { key: 'code', label: '代码', control: textarea(data.code, (v) => patch({ code: v, lastRun: undefined }), 4) },
+        { key: 'language', label: tr("语言类型"), control: languageSelect() },
+        { key: 'code', label: tr("代码"), control: textarea(data.code, (v) => patch({ code: v, lastRun: undefined }), 4, "const input = process.env.DSH_INPUT ?? ''\nconsole.log(input)") },
+        { key: 'timeout', label: tr("运行超时（秒）"), control: input(data.timeout, (v) => patch({ timeout: v }), '30') },
+        { key: 'onError', label: tr("失败时行为"), control: onErrorSelect(data.onError, (v) => patch({ onError: v })) },
       )
       break
     case 'output':
-      fields.push({ key: 'template', label: '模板', control: textarea(data.template, (v) => patch({ template: v }), 2) })
+      fields.push({ key: 'template', label: tr("模板"), control: textarea(data.template, (v) => patch({ template: v }), 2) })
       break
     case 'note':
-      fields.push({ key: 'text', label: '备注', control: textarea(data.text, (v) => patch({ text: v }), 3) })
+      fields.push({ key: 'text', label: tr("备注"), control: textarea(data.text, (v) => patch({ text: v }), 3) })
       break
   }
   if (data.kind !== 'note') {
     fields.push(
-      { key: 'retries', label: '重试次数（0~5）', control: input(data.retries, (v) => patch({ retries: v }), '0', 'number') },
-      { key: 'retryDelayMs', label: '重试间隔（ms）', control: input(data.retryDelayMs, (v) => patch({ retryDelayMs: v }), '0', 'number') },
-      { key: 'notes', label: '备注', control: input(data.notes, (v) => patch({ notes: v })) },
+      { key: 'retries', label: tr("重试次数（0~5）"), control: input(data.retries, (v) => patch({ retries: v }), '0', 'number') },
+      { key: 'retryDelayMs', label: tr("重试间隔（ms）"), control: input(data.retryDelayMs, (v) => patch({ retryDelayMs: v }), '0', 'number') },
+      { key: 'notes', label: tr("备注"), control: input(data.notes, (v) => patch({ notes: v })) },
     )
   }
 
   const summaryFields = editable
     ? []
-    : [{ label: '名称', value: data.label }, ...nodeFieldSummaries(data)]
+    : [{ label: tr("名称"), value: data.label }, ...nodeFieldSummaries(data)]
   const storedWidth = typeof data.cardWidth === 'number' && Number.isFinite(data.cardWidth)
     ? Math.min(520, Math.max(220, data.cardWidth))
     : DEFAULT_CARD_WIDTH
@@ -514,8 +559,104 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
     })
   }
 
+  const renderHeader = (isFullscreen: boolean): ReactNode => (
+    <div className="wf-node__header">
+      <span className="wf-node__icon">
+        <NodeGlyph kind={data.kind} size={18} />
+      </span>
+      <span className="wf-node__type">{NODE_KIND_LABELS[data.kind]}</span>
+      {runState !== '' && <span className={`wf-node__state wf-node__state--${runState}`} aria-hidden="true" />}
+      <div className="wf-node__header-actions">
+        {!isFullscreen && (
+          <button
+            type="button"
+            className="wf-node__icon-btn nodrag nopan"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={toggleCollapsed}
+            title={collapsed ? tr("展开节点内容") : tr("折叠节点内容")}
+            aria-label={collapsed ? tr("展开节点内容") : tr("折叠节点内容")}
+          >
+            {collapsed ? <IconChevronRight size={14} /> : <IconChevronDown size={14} />}
+          </button>
+        )}
+        <button
+          type="button"
+          className="wf-node__icon-btn nodrag nopan"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            setMenuPos(null)
+            setFullscreen(!isFullscreen)
+          }}
+          title={isFullscreen ? tr("退出全屏") : tr("全屏")}
+          aria-label={isFullscreen ? tr("退出全屏") : tr("全屏")}
+        >
+          <FullscreenNodeIcon active={isFullscreen} />
+        </button>
+        <button
+          ref={moreRef}
+          type="button"
+          className="wf-node__icon-btn nodrag nopan"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={toggleMenu}
+          title={tr("更多操作")}
+          aria-label={tr("更多操作")}
+        >
+          <DotsIcon />
+        </button>
+      </div>
+    </div>
+  )
+
+  const renderBody = (): ReactNode => (
+    <div
+      className="wf-node__body nodrag nopan nowheel"
+      onWheel={(e) => e.stopPropagation()}
+    >
+      {editable ? (
+        <div className="wf-node__fields wf-node__form">
+          {fields.map((field) => (
+            <div className="wf-node__field wf-node__field--edit" key={field.key}>
+              {field.head ?? <span className="wf-node__field-label">{field.label}</span>}
+              {field.control}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="wf-node__fields">
+          {summaryFields.map((field, index) => (
+            <div className="wf-node__field" key={`${field.label}-${index}`}>
+              <span className="wf-node__field-label">{field.label}</span>
+              <span className="wf-node__field-value" title={field.value}>
+                {field.value}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+
+  const fullscreenHost = fullscreen
+    ? (rootRef.current?.closest<HTMLElement>('.wf-main') ?? document.querySelector<HTMLElement>('.wf-main'))
+    : null
+  const fullscreenCardClass = [
+    'wf-node',
+    `wf-node--${data.kind}`,
+    'wf-node--expanded',
+    'wf-node--fullscreen',
+    selected ? 'wf-node--selected' : '',
+    runState ? `wf-node--${runState}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const menuHost =
+    document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : overlayHost()
+
   return (
     <div
+      ref={rootRef}
       className={cls}
       style={{
         ['--kind' as string]: meta.color,
@@ -530,72 +671,16 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
         <span className="wf-node__timenote">{data.lastRun.at}</span>
       )}
 
-      <div className="wf-node__header">
-        <span className="wf-node__icon">
-          <NodeGlyph kind={data.kind} size={18} />
-        </span>
-        <span className="wf-node__type">{NODE_KIND_LABELS[data.kind]}</span>
-        {runState !== '' && <span className={`wf-node__state wf-node__state--${runState}`} aria-hidden="true" />}
-        <div className="wf-node__header-actions">
-          <button
-            type="button"
-            className="wf-node__icon-btn nodrag nopan"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={toggleCollapsed}
-            title={collapsed ? '展开节点内容' : '折叠节点内容'}
-            aria-label={collapsed ? '展开节点内容' : '折叠节点内容'}
-          >
-            {collapsed ? <IconChevronRight size={14} /> : <IconChevronDown size={14} />}
-          </button>
-          <button
-            ref={moreRef}
-            type="button"
-            className="wf-node__icon-btn nodrag nopan"
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={toggleMenu}
-            title="更多操作"
-            aria-label="更多操作"
-          >
-            <DotsIcon />
-          </button>
-        </div>
-      </div>
+      {renderHeader(false)}
 
-      {!collapsed && (
-        <div
-          className="wf-node__body nodrag nopan nowheel"
-          onWheel={(e) => e.stopPropagation()}
-        >
-          {editable ? (
-            <div className="wf-node__fields wf-node__form">
-              {fields.map((field) => (
-                <div className="wf-node__field wf-node__field--edit" key={field.key}>
-                  {field.head ?? <span className="wf-node__field-label">{field.label}</span>}
-                  {field.control}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="wf-node__fields">
-              {summaryFields.map((field, index) => (
-                <div className="wf-node__field" key={`${field.label}-${index}`}>
-                  <span className="wf-node__field-label">{field.label}</span>
-                  <span className="wf-node__field-value" title={field.value}>
-                    {field.value}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+      {!collapsed && renderBody()}
 
       {!collapsed && editable && (
         <span
           className="wf-node__resize nodrag nopan"
           role="separator"
-          aria-label="调整节点卡片大小"
-          title="拖拽调整大小"
+          aria-label={tr("调整节点卡片大小")}
+          title={tr("拖拽调整大小")}
           onPointerDown={onResizePointerDown}
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -611,6 +696,26 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
       )}
 
       {renderHandles()}
+
+      {fullscreen && fullscreenHost !== null &&
+        createPortal(
+          <div
+            className="wf-node-fullscreen"
+            role="dialog"
+            aria-label={data.label || NODE_KIND_LABELS[data.kind]}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className={fullscreenCardClass}
+              style={{ ['--kind' as string]: meta.color }}
+            >
+              {renderHeader(true)}
+              {renderBody()}
+            </div>
+          </div>,
+          fullscreenHost,
+        )}
 
       {menuPos !== null &&
         createPortal(
@@ -628,22 +733,21 @@ export function WorkflowNodeView({ id, data, selected }: NodeProps<WorkflowNode>
                 setMenuPos(null)
               }}
             >
-              查看摘要
-            </button>
+              {tr("查看摘要")}</button>
             {editable && (
               <button
                 type="button"
                 className="wf-node__menu-danger"
                 onClick={() => {
                   setMenuPos(null)
+                  setFullscreen(false)
                   removeNode(id)
                 }}
               >
-                删除节点
-              </button>
+                {tr("删除节点")}</button>
             )}
           </div>,
-          overlayHost(),
+          menuHost,
         )}
     </div>
   )

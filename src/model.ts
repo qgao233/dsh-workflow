@@ -86,8 +86,8 @@ export type WorkflowNodeData = {
   enabled?: boolean
   /** kind === 'listen': optional cap on concurrent active instances for this listener (empty = unlimited). */
   maxConcurrent?: string
-  /** Code language (kind === 'code'). Python only; the field is kept for
-   *  document compatibility and older canvases are re-run as Python. */
+  /** Script language (kind === 'code' | 'listen'). Currently only ESM JS; stored
+   *  for forward compatibility. */
   language?: string
   /** Per-node runtime timeout in seconds (kind === 'code' | 'agent'); the host
    *  aborts the run past this and the node is recorded as a failure. */
@@ -156,9 +156,9 @@ export function createNode(kind: WorkflowNodeType, label: string, position: { x:
   // Agent / code default to a 120s runtime timeout (user may change it).
   const data: WorkflowNodeData =
     kind === 'agent' || kind === 'code'
-      ? { kind, label, timeout: '120', ...(kind === 'code' ? { language: 'python' } : {}) }
+      ? { kind, label, timeout: '120', ...(kind === 'code' ? { language: 'esm-js' } : {}) }
       : kind === 'listen'
-        ? { kind, label, minIntervalMs: '500' }
+        ? { kind, label, minIntervalMs: '500', language: 'esm-js' }
         : { kind, label }
   return {
     id: `${kind}-${++seq}-${Date.now().toString(36)}`,
@@ -216,7 +216,7 @@ export function toStepList(doc: WorkflowDocument): unknown[] {
       step.maxIters = d.maxIters
     } else if (d.kind === 'code') {
       step.code = d.code
-      step.language = 'python'
+      step.language = 'esm-js'
       if (d.timeout) step.timeout = d.timeout
     } else if (d.kind === 'output') {
       step.template = d.template

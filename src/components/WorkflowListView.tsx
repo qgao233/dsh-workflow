@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Workflow list page: saved workflows (rename / delete / copy) plus read-only
  * built-in templates. Desktop uses a 440px master list + preview workbench
@@ -218,7 +219,7 @@ export function WorkflowListView() {
       const data = (await res.json().catch(() => ({}))) as { doc?: WorkflowDocument; error?: string; source?: string }
       if (!res.ok || data.doc === undefined) throw new Error(data.error ?? `HTTP ${res.status}`)
       const store = useCanvasStore.getState()
-      store.importDocument({ ...data.doc, name: `${data.doc.name} 副本` }, null)
+      store.importDocument({ ...data.doc, name: tr('{name} 副本', { name: data.doc.name }) }, null)
       openDesigner(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -228,9 +229,9 @@ export function WorkflowListView() {
   }
 
   const rename = async (row: WorkflowRow): Promise<void> => {
-    const next = await dialogPrompt('重命名工作流', row.name, {
-      detail: '请输入新的工作流名称。',
-      confirmText: '重命名',
+    const next = await dialogPrompt(tr("重命名工作流"), row.name, {
+      detail: tr("请输入新的工作流名称。"),
+      confirmText: tr("重命名"),
     })
     if (next === null) return
     const trimmed = next.trim()
@@ -254,9 +255,9 @@ export function WorkflowListView() {
   }
 
   const remove = async (row: WorkflowRow): Promise<void> => {
-    const ok = await dialogConfirm('删除工作流', {
-      detail: `删除工作流「${row.name}」？该操作不可恢复。`,
-      confirmText: '删除',
+    const ok = await dialogConfirm(tr("删除工作流"), {
+      detail: tr('删除工作流「{name}」？该操作不可恢复。', { name: row.name }),
+      confirmText: tr("删除"),
       danger: true,
     })
     if (!ok) return
@@ -285,12 +286,12 @@ export function WorkflowListView() {
     reader.onload = () => {
       try {
         const doc = JSON.parse(String(reader.result)) as WorkflowDocument
-        if (!Array.isArray(doc.nodes) || !Array.isArray(doc.edges)) throw new Error('文件缺少 nodes/edges')
+        if (!Array.isArray(doc.nodes) || !Array.isArray(doc.edges)) throw new Error(tr("文件缺少 nodes/edges"))
         const store = useCanvasStore.getState()
         store.importDocument(doc, null)
         openDesigner(null)
       } catch (err) {
-        setError('导入失败：' + (err instanceof Error ? err.message : String(err)))
+        setError(tr("导入失败：") + (err instanceof Error ? err.message : String(err)))
       }
     }
     reader.readAsText(file)
@@ -299,9 +300,9 @@ export function WorkflowListView() {
   const batchDelete = async (): Promise<void> => {
     const targets = rows.filter((row) => selection.selected.has(row.id) && row.source !== 'template')
     if (targets.length === 0) return
-    const ok = await dialogConfirm('批量删除工作流', {
-      detail: `确定删除选中的 ${targets.length} 个工作流吗？该操作不可恢复。`,
-      confirmText: '删除',
+    const ok = await dialogConfirm(tr("批量删除工作流"), {
+      detail: tr('确定删除选中的 {count} 个工作流吗？该操作不可恢复。', { count: targets.length }),
+      confirmText: tr("删除"),
       danger: true,
     })
     if (!ok) return
@@ -327,7 +328,7 @@ export function WorkflowListView() {
         failures.push(`${row.name}: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
-    if (failures.length > 0) setError(`部分删除失败：${failures.join('；')}`)
+    if (failures.length > 0) setError(tr('部分删除失败：{failures}', { failures: failures.join(tr('；')) }))
     selection.exit()
     await refresh()
   }
@@ -399,20 +400,16 @@ export function WorkflowListView() {
           onClick={act(() => open(row))}
           disabled={busyId === row.id}
         >
-          进入画布
-        </button>
+          {tr("进入画布")}</button>
         {!isTemplate && (
           <button className="wf-btn" onClick={act(() => rename(row))} disabled={busyId === row.id}>
-            重命名
-          </button>
+            {tr("重命名")}</button>
         )}
         <button className="wf-btn" onClick={act(() => copy(row))} disabled={busyId === row.id}>
-          复制
-        </button>
+          {tr("复制")}</button>
         {!isTemplate && (
           <button className="wf-btn wf-btn--danger" onClick={act(() => remove(row))} disabled={busyId === row.id}>
-            删除
-          </button>
+            {tr("删除")}</button>
         )}
       </>
     )
@@ -422,10 +419,10 @@ export function WorkflowListView() {
     if (row === null) {
       return (
         <div className="wf-workbench">
-          <div className="wf-workbench__eyebrow">WORKFLOW · 流程定义</div>
+          <div className="wf-workbench__eyebrow">{tr("WORKFLOW · 流程定义")}</div>
           <div className="wf-workbench__empty">
-            <p className="wf-workbench__empty-title">选择一个流程定义</p>
-            <p>点击左侧列表项打开预览，按 ↑ / ↓ 可切换选中项。</p>
+            <p className="wf-workbench__empty-title">{tr("选择一个流程定义")}</p>
+            <p>{tr("点击左侧列表项打开预览，按 ↑ / ↓ 可切换选中项。")}</p>
           </div>
         </div>
       )
@@ -434,13 +431,13 @@ export function WorkflowListView() {
     return (
       <div className="wf-workbench">
         <div className="wf-workbench__head">
-          <div className="wf-workbench__eyebrow">{isTemplate ? 'TEMPLATE · 内置示例' : 'WORKFLOW · 流程定义'}</div>
+          <div className="wf-workbench__eyebrow">{isTemplate ? tr("TEMPLATE · 内置示例") : tr("WORKFLOW · 流程定义")}</div>
           {!mobile && (
             <button
               className="wf-btn wf-btn--icon wf-btn--ghost wf-workbench__close"
               onClick={closePreview}
-              aria-label="关闭预览"
-              title="关闭预览"
+              aria-label={tr("关闭预览")}
+              title={tr("关闭预览")}
             >
               <IconDismiss size={16} />
             </button>
@@ -448,25 +445,25 @@ export function WorkflowListView() {
         </div>
         <h2 className="wf-workbench__title">{row.name}</h2>
         <p className="wf-workbench__desc">
-          {row.description !== undefined && row.description !== '' ? row.description : '暂无描述'}
+          {row.description !== undefined && row.description !== '' ? row.description : tr("暂无描述")}
         </p>
         <dl className="wf-workbench__meta">
           <div className="wf-workbench__kv">
-            <dt>来源</dt>
-            <dd>{isTemplate ? '内置示例' : '用户工作流'}</dd>
+            <dt>{tr("来源")}</dt>
+            <dd>{isTemplate ? tr("内置示例") : tr("用户工作流")}</dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>节点 / 连线</dt>
+            <dt>{tr("节点 / 连线")}</dt>
             <dd>
               {row.nodeCount} / {row.edgeCount === undefined ? '—' : row.edgeCount}
             </dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>创建时间</dt>
+            <dt>{tr("创建时间")}</dt>
             <dd>{formatTime(row.createdAt)}</dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>更新时间</dt>
+            <dt>{tr("更新时间")}</dt>
             <dd>{formatTime(row.updatedAt)}</dd>
           </div>
           <div className="wf-workbench__kv wf-workbench__kv--wide">
@@ -496,21 +493,18 @@ export function WorkflowListView() {
     <div className="wf-apppage">
       <div className="wf-apppage__head">
         <div>
-          <h1 className="wf-apppage__title">工作流</h1>
-          <div className="wf-apppage__sub">编辑流程定义；内置示例只读，打开后可另存为自己的工作流</div>
+          <h1 className="wf-apppage__title">{tr("工作流")}</h1>
+          <div className="wf-apppage__sub">{tr("编辑流程定义；内置示例只读，打开后可另存为自己的工作流")}</div>
         </div>
         <div className="wf-apppage__actions">
           <button className="wf-btn" onClick={() => void refresh()} disabled={loading}>
-            刷新
-          </button>
+            {tr("刷新")}</button>
           {!selection.selecting && (
             <button className="wf-btn" onClick={selection.enter} disabled={filtered.length === 0}>
-              选择
-            </button>
+              {tr("选择")}</button>
           )}
           <label className="wf-btn">
-            导入
-            <input
+            {tr("导入")}<input
               type="file"
               accept="application/json,.json"
               style={{ display: 'none' }}
@@ -521,8 +515,7 @@ export function WorkflowListView() {
             />
           </label>
           <button className="wf-btn wf-btn--primary" onClick={newWorkflow}>
-            创建工作流
-          </button>
+            {tr("创建工作流")}</button>
         </div>
       </div>
 
@@ -535,14 +528,14 @@ export function WorkflowListView() {
             <div className="wf-instfilters">
               <input
                 className="wf-input"
-                placeholder="搜索工作流名称 / ID / 描述"
+                placeholder={tr("搜索工作流名称 / ID / 描述")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              <select className="wf-select" value={source} onChange={(e) => setSource(e.target.value)} aria-label="来源过滤">
-                <option value="">全部来源</option>
-                <option value="user">用户工作流</option>
-                <option value="template">内置示例</option>
+              <select className="wf-select" value={source} onChange={(e) => setSource(e.target.value)} aria-label={tr("来源过滤")}>
+                <option value="">{tr("全部来源")}</option>
+                <option value="user">{tr("用户工作流")}</option>
+                <option value="template">{tr("内置示例")}</option>
               </select>
             </div>
 
@@ -564,8 +557,7 @@ export function WorkflowListView() {
                   disabled={!rows.some((row) => selection.selected.has(row.id) && row.source !== 'template')}
                   onClick={() => void batchDelete()}
                 >
-                  批量删除
-                </button>
+                  {tr("批量删除")}</button>
               </ListBatchBar>
             )}
 
@@ -573,13 +565,12 @@ export function WorkflowListView() {
 
             <div className="wf-wflist wf-wftable">
               {loading ? (
-                <div className="wf-appempty">加载中…</div>
+                <div className="wf-appempty">{tr("加载中…")}</div>
               ) : filtered.length === 0 ? (
                 <div className="wf-appempty">
-                  <div>还没有工作流</div>
+                  <div>{tr("还没有工作流")}</div>
                   <button className="wf-btn wf-btn--primary" onClick={newWorkflow}>
-                    创建工作流
-                  </button>
+                    {tr("创建工作流")}</button>
                 </div>
               ) : (
                 paged.map((row) => (
@@ -616,22 +607,21 @@ export function WorkflowListView() {
                           checked={selection.selected.has(row.id)}
                           onClick={(e) => e.stopPropagation()}
                           onChange={() => selection.toggle(row.id)}
-                          aria-label={`选择 ${row.name}`}
+                          aria-label={tr('选择 {name}', { name: row.name })}
                         />
                       )}
                       <span className="wf-wftrow__name" title={`${row.name} · ${row.id}`}>
                         {row.name}
                       </span>
                       <span className={row.source === 'template' ? 'wf-wftrow__source wf-wftrow__source--builtin' : 'wf-wftrow__source'}>
-                        {row.source === 'template' ? '内置示例' : '用户'}
+                        {row.source === 'template' ? tr("内置示例") : tr("用户")}
                       </span>
                     </div>
                     <div className="wf-wftrow__meta">
                       <span>
-                        {row.nodeCount} 节点 · {row.edgeCount === undefined ? '—' : row.edgeCount} 连线
-                      </span>
+                        {row.nodeCount} {tr("节点 ·")} {row.edgeCount === undefined ? '—' : row.edgeCount} {tr("连线")}</span>
                       <span>
-                        {row.updatedAt !== undefined ? `更新 ${formatTime(row.updatedAt)}` : '内置示例'}
+                        {row.updatedAt !== undefined ? tr('更新 {time}', { time: formatTime(row.updatedAt) }) : tr("内置示例")}
                       </span>
                     </div>
                     {row.description !== undefined && row.description !== '' && (
@@ -671,10 +661,9 @@ export function WorkflowListView() {
         }
       />
 
-      <div className="wf-mobile-dock" role="toolbar" aria-label="工作流操作">
+      <div className="wf-mobile-dock" role="toolbar" aria-label={tr("工作流操作")}>
         <label className="wf-mobile-dock__btn">
-          导入
-          <input
+          {tr("导入")}<input
             type="file"
             accept="application/json,.json"
             style={{ display: 'none' }}
@@ -685,8 +674,7 @@ export function WorkflowListView() {
           />
         </label>
         <button className="wf-mobile-dock__btn wf-mobile-dock__btn--primary" onClick={newWorkflow}>
-          创建工作流
-        </button>
+          {tr("创建工作流")}</button>
       </div>
 
       {sheetOpen && selectedRow !== null && (
@@ -697,10 +685,10 @@ export function WorkflowListView() {
             if (e.target === e.currentTarget) closeSheet()
           }}
         >
-          <div className="wf-sheet" role="dialog" aria-label="工作流详情">
+          <div className="wf-sheet" role="dialog" aria-label={tr("工作流详情")}>
             <div className="wf-sheet__handle" />
             <div className="wf-sheet__head">
-              <button className="wf-btn wf-btn--icon wf-btn--ghost" onClick={closeSheet} aria-label="关闭">
+              <button className="wf-btn wf-btn--icon wf-btn--ghost" onClick={closeSheet} aria-label={tr("关闭")}>
                 <IconDismiss size={16} />
               </button>
             </div>

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Read-only graph of one instance: nodes/edges come from the frozen definition
  * snapshot, visual run state comes from `instance.nodeStates`. Reuses the same
@@ -6,11 +7,12 @@
  * @module components/InstanceGraphView
  */
 import { useMemo } from 'react'
-import { Background, BackgroundVariant, Controls, MiniMap, ReactFlow } from '@xyflow/react'
+import { Background, BackgroundVariant, MiniMap, ReactFlow } from '@xyflow/react'
 import type { WorkflowInstance, NodeInstanceState } from '../instance.js'
 import type { WorkflowNode } from '../model.js'
 import { NodeDisplayContext, WorkflowNodeView } from '../nodes/WorkflowNodeView.js'
 import { FitViewOnChange } from './FitViewOnChange.js'
+import { graphAriaLabelConfig, GraphControls } from './GraphControls.js'
 
 const nodeTypes = { workflow: WorkflowNodeView }
 
@@ -23,7 +25,7 @@ function syntheticRun(state: NodeInstanceState | undefined) {
     case 'changes_requested':
       return { logs: [], at, running: true }
     case 'failed':
-      return { logs: [], at, error: state.error ?? '失败' }
+      return { logs: [], at, error: state.error ?? tr("失败") }
     case 'approved':
       return { logs: [], at, value: 'ok' }
     default:
@@ -88,13 +90,14 @@ export function InstanceGraphView({
         elementsSelectable
         deleteKeyCode={null}
         fitView
+        ariaLabelConfig={graphAriaLabelConfig()}
         proOptions={{ hideAttribution: true }}
         onNodeClick={(_, node) => onSelectNode(node.id)}
         onPaneClick={() => onSelectNode(null)}
       >
         <FitViewOnChange nonce={layoutKey} />
         <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
-        <Controls showInteractive={false} />
+        <GraphControls showInteractive={false} />
         <MiniMap
           nodeColor={(n) => {
             const kinds: Record<string, string> = {

@@ -6,10 +6,7 @@
     {
       "id": "b-trig",
       "type": "workflow",
-      "position": {
-        "x": 20,
-        "y": 240
-      },
+      "position": { "x": 40, "y": 240 },
       "data": {
         "kind": "trigger",
         "label": "入口",
@@ -19,24 +16,19 @@
     {
       "id": "b-code",
       "type": "workflow",
-      "position": {
-        "x": 200,
-        "y": 240
-      },
+      "position": { "x": 380, "y": 240 },
       "data": {
         "kind": "code",
         "label": "生成一个数",
-        "language": "python",
-        "code": "import json\nprint(json.dumps({'n': 15}))"
+        "language": "esm-js",
+        "timeout": "120",
+        "code": "console.log(JSON.stringify({ n: 15 }))"
       }
     },
     {
       "id": "b-if",
       "type": "workflow",
-      "position": {
-        "x": 400,
-        "y": 240
-      },
+      "position": { "x": 720, "y": 240 },
       "data": {
         "kind": "if",
         "label": "大于10?",
@@ -46,10 +38,7 @@
     {
       "id": "b-true",
       "type": "workflow",
-      "position": {
-        "x": 620,
-        "y": 100
-      },
+      "position": { "x": 1060, "y": 60 },
       "data": {
         "kind": "output",
         "label": "大于10",
@@ -59,10 +48,7 @@
     {
       "id": "b-false",
       "type": "workflow",
-      "position": {
-        "x": 620,
-        "y": 360
-      },
+      "position": { "x": 1060, "y": 420 },
       "data": {
         "kind": "output",
         "label": "≤10",
@@ -71,27 +57,9 @@
     }
   ],
   "edges": [
-    {
-      "id": "be1",
-      "source": "b-trig",
-      "target": "b-code"
-    },
-    {
-      "id": "be2",
-      "source": "b-code",
-      "target": "b-if"
-    },
-    {
-      "id": "be3",
-      "source": "b-if",
-      "target": "b-true",
-      "sourceHandle": "true"
-    },
-    {
-      "id": "be4",
-      "source": "b-if",
-      "target": "b-false",
-      "sourceHandle": "false"
-    }
+    { "id": "be1", "source": "b-trig", "target": "b-code" },
+    { "id": "be2", "source": "b-code", "target": "b-if" },
+    { "id": "be3", "source": "b-if", "target": "b-true", "sourceHandle": "true" },
+    { "id": "be4", "source": "b-if", "target": "b-false", "sourceHandle": "false" }
   ]
 }

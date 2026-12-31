@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Left-side node palette drawer. List node types grouped by category; drag an
  * item onto the canvas to place it there (or click to add at a random spot).
@@ -16,25 +17,25 @@ interface Item {
   color: string
 }
 
-const GROUPS: Array<{ group: string; items: Item[] }> = [
+const GROUPS: Array<{ get group(): string; items: Item[] }> = [
   {
-    group: '触发',
+    get group() { return tr("触发") },
     items: [
-      { kind: 'trigger', label: '触发器', color: 'var(--wf-kind-trigger)' },
-      { kind: 'schedule', label: '定时', color: 'var(--wf-kind-schedule)' },
-      { kind: 'listen', label: '监听', color: 'var(--wf-kind-listen)' },
+      { kind: 'trigger', get label() { return tr("触发器") }, color: 'var(--wf-kind-trigger)' },
+      { kind: 'schedule', get label() { return tr("定时") }, color: 'var(--wf-kind-schedule)' },
+      { kind: 'listen', get label() { return tr("监听") }, color: 'var(--wf-kind-listen)' },
     ],
   },
   {
-    group: '处理',
+    get group() { return tr("处理") },
     items: [
-      { kind: 'agent', label: 'Agent', color: 'var(--wf-kind-agent)' },
-      { kind: 'code', label: 'Python 脚本', color: 'var(--wf-kind-code)' },
-      { kind: 'output', label: '输出', color: 'var(--wf-kind-output)' },
+      { kind: 'agent', get label() { return tr("子智能体") }, color: 'var(--wf-kind-agent)' },
+      { kind: 'code', get label() { return tr("脚本") }, color: 'var(--wf-kind-code)' },
+      { kind: 'output', get label() { return tr("输出") }, color: 'var(--wf-kind-output)' },
     ],
   },
   {
-    group: '逻辑',
+    get group() { return tr("逻辑") },
     items: [
       { kind: 'if', label: 'If', color: 'var(--wf-kind-if)' },
       { kind: 'switch', label: 'Switch', color: 'var(--wf-kind-switch)' },
@@ -43,8 +44,8 @@ const GROUPS: Array<{ group: string; items: Item[] }> = [
     ],
   },
   {
-    group: '注释',
-    items: [{ kind: 'note', label: '备注', color: 'var(--wf-kind-note)' }],
+    get group() { return tr("注释") },
+    items: [{ kind: 'note', get label() { return tr("备注") }, color: 'var(--wf-kind-note)' }],
   },
 ]
 
@@ -79,7 +80,7 @@ export function NodePalette() {
           </div>
         ))}
       </div>
-      <div className="wf-palette__hint">拖到右侧画布，或点击添加</div>
+      <div className="wf-palette__hint">{tr("拖到右侧画布，或点击添加")}</div>
     </div>
   )
 }

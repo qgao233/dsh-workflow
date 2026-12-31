@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Resizable master-detail split used by the list pages.
  *
@@ -107,19 +108,19 @@ export function ResizableSplit({
             className="wf-md__resizer"
             role="separator"
             aria-orientation="vertical"
-            aria-label="调整列表与预览比例"
+            aria-label={tr("调整列表与预览比例")}
             aria-valuemin={Math.round(MIN_RATIO * 100)}
             aria-valuemax={Math.round(MAX_RATIO * 100)}
             aria-valuenow={Math.round(ratio * 100)}
             tabIndex={0}
-            title="拖动调整左右比例，双击恢复 1:1"
+            title={tr("拖动调整左右比例，双击恢复 1:1")}
             onPointerDown={onPointerDown}
             onDoubleClick={() => setRatio(DEFAULT_RATIO)}
             onKeyDown={onKeyDown}
           >
             <span className="wf-md__resizer-handle" aria-hidden="true" />
           </div>
-          <aside className="wf-md__detail" aria-label="详情预览">
+          <aside className="wf-md__detail" aria-label={tr("详情预览")}>
             {right}
           </aside>
         </>

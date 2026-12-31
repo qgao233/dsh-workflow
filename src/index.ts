@@ -4,9 +4,8 @@
  * Registers same-origin HTTP routes so canvas nodes can really execute on the
  * host, plus a scheduled-task engine (cron → host graph walker).
  *
- * - `/dsh-workflow/run` — execute a code node with the host Python interpreter
- *   (`python -u -c <code>`); the flow input arrives in `DSH_INPUT`. Python is
- *   the only code runtime: the former TypeScript/`ctx.ptcRuntime` path is gone.
+ * - `/dsh-workflow/run` — execute a script node with the host JS runtime
+ *   (`node --input-type=module -e <code>`); the flow input arrives in `DSH_INPUT`.
  * - `/dsh-workflow/run-agent` — delegate an agent node to a DSH
  *   subagent via `ctx.subagents.startActivation`, parented on a live root agent.
  * - `/dsh-workflow/{schedule,schedules,runs,models}` — schedule/list/runs
@@ -62,14 +61,14 @@ export const inject = ['webServer'] as const
  * so a stale module generation (a host that has not reloaded the plugin yet)
  * is visible in the report instead of being guessed at.
  */
-const BUILD_REVISION = '2026-12-31.10'
+const BUILD_REVISION = '2026-12-31.13'
 
 /**
- * Wall-clock ceiling for one Python code node. The per-node `timeout` (seconds)
+ * Wall-clock ceiling for one script node. The per-node `timeout` (seconds)
  * aborts earlier through the node's AbortSignal; this value only guarantees a
  * runaway program cannot outlive the run.
  */
-const PYTHON_HARD_TIMEOUT_MS = 600_000
+const SCRIPT_HARD_TIMEOUT_MS = 600_000
 
 /** Minimal structural view of DSH's `ctx.webServer` route registration. */
 interface WebServerLike {
@@ -474,11 +473,11 @@ async function delegateToSubagent(
 }
 
 /**
- * Execute a Python code node via a host subprocess. The node reads its flow
- * input from the `DSH_INPUT` env var and prints its result to stdout (captured
- * as the node value). A non-zero exit or stderr becomes the node's error.
+ * Execute a script node with the host JS runtime (ESM). The script reads its
+ * flow input from `DSH_INPUT` and writes its result to stdout via console.log
+ * (captured as the node value). A non-zero exit or stderr becomes the error.
  */
-function runPythonCode(
+function runScriptCode(
   code: string,
   input: unknown,
   signal?: AbortSignal,
@@ -490,39 +489,28 @@ function runPythonCode(
         ? ''
         : JSON.stringify(input)
   return new Promise((resolve) => {
-    // PYTHONIOENCODING forces UTF-8 stdout, so Chinese/° survive the pipe
-    // (Windows Python defaults to the console code page, which Node mis-decodes).
-    const env: NodeJS.ProcessEnv = { ...process.env, DSH_INPUT: inputStr, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
-    // Windows' C runtime parses TZ as a POSIX spec; an IANA name such as
-    // "Asia/Shanghai" makes localtime() drift silently (measured -7h here).
-    // Dropping it makes Python use the system time zone like every other app.
-    delete env.TZ
-    // Prefer a conventional interpreter name; fall back to a couple of aliases.
-    const candidates = ['python', 'python3', 'py']
-    const tryRun = (i: number): void => {
-      if (i >= candidates.length) {
-        resolve({ logs: [], error: { kind: 'exception', message: 'no Python interpreter found (tried python, python3, py)' } })
-        return
-      }
-      const cmd = candidates[i]
-      execFile(cmd, ['-u', '-c', code], { env, timeout: PYTHON_HARD_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024, signal }, (error, stdout, stderr) => {
-        // A "command not found" spawn error is indistinguishable from a broken
-        // program for the first candidate suffix; fall through to the next.
-        if (error && (error as NodeJS.ErrnoException).code === 'ENOENT') {
-          tryRun(i + 1)
-          return
-        }
+    const env: NodeJS.ProcessEnv = { ...process.env, DSH_INPUT: inputStr }
+    execFile(
+      process.execPath,
+      ['--input-type=module', '-e', code],
+      { env, timeout: SCRIPT_HARD_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024, signal },
+      (error, stdout, stderr) => {
         if (error) {
           const aborted = (error as NodeJS.ErrnoException & { name?: string }).name === 'AbortError'
           const detail = aborted ? '运行超时' : (stderr || error.message || '').trim()
-          resolve({ logs: stdout ? [stdout.trim()] : [], error: { kind: aborted ? 'abort' : 'exception', message: detail || `python exited with code ${error.code ?? '?'}` } })
+          resolve({
+            logs: stdout ? [stdout.trim()] : [],
+            error: {
+              kind: aborted ? 'abort' : 'exception',
+              message: detail || `script exited with code ${error.code ?? '?'}`,
+            },
+          })
           return
         }
         const out = stdout.trim()
         resolve({ value: out, logs: out ? out.split('\n').filter((l) => l.trim().length > 0) : [] })
-      })
-    }
-    tryRun(0)
+      },
+    )
   })
 }
 
@@ -1037,26 +1025,19 @@ function listenerCwd(ctx: Context, doc: WorkflowDocument): string {
 }
 
 /**
- * Spawn the listener program, falling back through the usual interpreter names.
+ * Spawn the listener program with the host JS runtime (ESM).
  * stdout lines go to `onLine`, stderr lines to `onLog`.
  */
-function spawnPythonProgram(
+function spawnScriptProgram(
   code: string,
   cwd: string,
   onLine: (line: string) => void,
   onLog: (line: string) => void,
 ): Promise<ChildProcess> {
-  const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
-  // Same TZ caveat as runPythonCode: let the listener see the real system clock.
-  delete env.TZ
-  const candidates = ['python', 'python3', 'py']
+  const env: NodeJS.ProcessEnv = { ...process.env }
   return new Promise((resolve, reject) => {
-    const attempt = (index: number): void => {
-      if (index >= candidates.length) {
-        reject(new Error('找不到 Python 解释器（尝试 python / python3 / py）'))
-        return
-      }
-      const child = spawn(candidates[index], ['-u', '-c', code], { cwd, env, windowsHide: true })
+    const attempt = (): void => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', code], { cwd, env, windowsHide: true })
       let settled = false
       child.once('spawn', () => {
         settled = true
@@ -1084,14 +1065,10 @@ function spawnPythonProgram(
       })
       child.once('error', (error) => {
         if (settled) return
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-          attempt(index + 1)
-          return
-        }
         reject(error)
       })
     }
-    attempt(0)
+    attempt()
   })
 }
 
@@ -1251,7 +1228,7 @@ async function startListener(ctx: Context, workflowId: string, nodeId: string): 
   listenerCtx = ctx
 
   try {
-    const child = await spawnPythonProgram(
+    const child = await spawnScriptProgram(
       code,
       listenerCwd(ctx, doc),
       (line) => enqueueListenerEvent(rt, line),
@@ -2041,10 +2018,10 @@ async function runDocumentGraph(ctx: Context, doc: WorkflowDocument, initialInpu
         let logs: string[] = []
         const ts = makeTimeoutSignal(d.timeout)
         try {
-          const py = await runPythonCode(d.code ?? '', input, ts.signal)
-          val = typeof py.value === 'string' ? py.value : ''
-          logs = py.logs ?? []
-          nodeError = py.error?.message
+          const scriptResult = await runScriptCode(d.code ?? '', input, ts.signal)
+          val = typeof scriptResult.value === 'string' ? scriptResult.value : ''
+          logs = scriptResult.logs ?? []
+          nodeError = scriptResult.error?.message
         } catch (err) {
           nodeError = err instanceof Error ? err.message : String(err)
         } finally {
@@ -2475,7 +2452,7 @@ async function startInstanceListener(
     lastEnqueueAt: 0,
     logs: [],
   }
-  const child = await spawnPythonProgram(
+  const child = await spawnScriptProgram(
     code,
     instanceRuntimeCwd(ctx, instance),
     (line) => handleInstanceListenerLine(runtime, listener, line),
@@ -3068,7 +3045,23 @@ async function applyInstanceAction(
         return remember({ status: 409, body: { error: '实例正在运行，无法重置', instance } })
       }
       stopInstanceRuntime(instance.id)
+      // Reset restores the instance as if it were freshly created from its
+      // source workflow definition: pick up the latest saved definition when
+      // available, then rebuild node states from that snapshot.
+      if (instance.workflowId !== undefined && instance.workflowId !== '') {
+        const latest = readWorkflow(instance.workflowId) ?? readExample(instance.workflowId)
+        if (latest !== undefined) {
+          instance.definitionSnapshot = cloneDefinitionSnapshot(latest)
+          if (typeof latest.name === 'string' && latest.name.trim() !== '') {
+            instance.workflowName = latest.name.trim()
+          }
+        }
+      }
       resetInstanceRuntime(instance)
+      const created = instance.events[0]
+      if (created !== undefined && created.type === 'instance/created') {
+        created.data = { ...(created.data ?? {}), workflowName: instance.workflowName }
+      }
       // Reset also clears data the user manually entered (initial input); node-level
       // user-entered data is cleared via initialNodeStates above.
       delete instance.input
@@ -3345,6 +3338,7 @@ const ROUTES = [
   '/dsh-workflow/listener/delete',
   '/dsh-workflow/listener/runs/clear',
   '/dsh-workflow/listener/logs',
+  '/dsh-workflow/automations',
   '/dsh-workflow/runs',
   '/dsh-workflow/runs/delete',
   '/dsh-workflow/runs/archive',
@@ -3362,12 +3356,12 @@ async function runtimeSelfTest(timeoutMs = 15_000): Promise<Record<string, unkno
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(new Error('self-test timeout')), timeoutMs)
   try {
-    const out = await runPythonCode(
-      'import json, sys\nprint(json.dumps({"ok": True, "python": sys.version.split()[0]}))',
+    const out = await runScriptCode(
+      'console.log(JSON.stringify({ ok: true, node: process.version }))',
       '',
       controller.signal,
     )
-    if (out.error) return { ok: false, error: out.error.message, language: 'python' }
+    if (out.error) return { ok: false, error: out.error.message, language: 'esm-js' }
     let value: unknown = out.value
     if (typeof value === 'string') {
       try {
@@ -3376,12 +3370,12 @@ async function runtimeSelfTest(timeoutMs = 15_000): Promise<Record<string, unkno
         /* plain-text completion is still a successful probe */
       }
     }
-    return { ok: true, value, language: 'python' }
+    return { ok: true, value, language: 'esm-js' }
   } catch (err) {
     return {
       ok: false,
       error: err instanceof Error ? err.message : String(err),
-      language: 'python',
+      language: 'esm-js',
     }
   } finally {
     clearTimeout(timer)
@@ -3446,8 +3440,8 @@ async function capabilityReport(ctx: Context): Promise<Record<string, unknown>> 
     routes: ROUTES,
     services: {
       webServer: ctx.get('webServer') !== undefined,
-      // Python is the only code runtime: `python -u -c <code>` with DSH_INPUT.
-      python: { command: 'python', hardTimeoutMs: PYTHON_HARD_TIMEOUT_MS },
+      // ESM JS executed by the host Node runtime (`node --input-type=module -e <code>`).
+      script: { language: 'ESM JS', runtime: process.version, hardTimeoutMs: SCRIPT_HARD_TIMEOUT_MS },
       agents:
         liveAgents === null
           ? null
@@ -3741,16 +3735,18 @@ export function apply(ctx: Context) {
             if (!program.trim()) {
               return sendJson(response, 400, { error: 'program must be a non-empty string' })
             }
-            // Python is the only runtime; a legacy `language` field is accepted
-            // and ignored so old canvases keep running (as Python).
+            // ESM JS is the only script runtime; the `language` field is accepted
+            // for compatibility and execution always uses the host Node runtime.
             ts = makeTimeoutSignal(body?.timeout)
-            const py = await runPythonCode(program, body?.input, ts.signal)
-            const failure = ts.isTimeout() ? { kind: 'abort', message: `运行超时（>${Number(body?.timeout)}s）` } : py.error
+            const scriptResult = await runScriptCode(program, body?.input, ts.signal)
+            const failure = ts.isTimeout()
+              ? { kind: 'abort', message: `运行超时（>${Number(body?.timeout)}s）` }
+              : scriptResult.error
             return sendJson(response, 200, {
               ok: true,
-              language: 'python',
-              value: py.value,
-              logs: py.logs,
+              language: 'esm-js',
+              value: scriptResult.value,
+              logs: scriptResult.logs,
               failure,
             })
           } catch (err) {
@@ -4396,6 +4392,60 @@ export function apply(ctx: Context) {
     )
 
     // --- run history: immutable per-run records ---------------------------
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/automations',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const automations: Array<Record<string, unknown>> = []
+            for (const instance of listInstanceRecords()) {
+              const runtime = instanceRuntimes.get(instance.id)
+              const doc = instance.definitionSnapshot
+              for (const node of doc?.nodes ?? []) {
+                const kind = node.data?.kind
+                if (kind !== 'schedule' && kind !== 'listen') continue
+                const state = instance.nodeStates[node.id]
+                const listenerRt = runtime?.listeners.get(node.id)
+                automations.push({
+                  key: `${instance.id}:${node.id}`,
+                  nodeId: node.id,
+                  kind,
+                  label: node.data.label,
+                  workflowId: instance.workflowId ?? null,
+                  workflowName: instance.workflowName || doc.name || 'Untitled workflow',
+                  instanceId: instance.id,
+                  instanceName: instance.name,
+                  instanceStatus: instance.status,
+                  instanceTrigger: instance.trigger,
+                  runtimeActive: instance.status === 'running' && runtime !== undefined,
+                  nodeStatus: state?.status ?? 'pending',
+                  nodeError: state?.error ?? null,
+                  lastRunId: state?.lastRunId ?? null,
+                  cron: typeof node.data.cron === 'string' ? node.data.cron : '',
+                  timezone: typeof node.data.timezone === 'string' ? node.data.timezone : '',
+                  text: typeof node.data.text === 'string' ? node.data.text : '',
+                  code: typeof node.data.code === 'string' ? node.data.code : '',
+                  minIntervalMs: typeof node.data.minIntervalMs === 'string' ? node.data.minIntervalMs : '',
+                  listenerPid: listenerRt?.child?.pid ?? null,
+                  listenerQueued: listenerRt !== undefined ? listenerRt.queue.length : 0,
+                  createdAt: instance.createdAt,
+                  updatedAt: instance.updatedAt,
+                })
+              }
+            }
+            automations.sort((a, b) => String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? '')))
+            sendJson(response, 200, { automations })
+          } catch (err) {
+            sendJson(response, 500, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
     disposers.push(
       registerSecuredRoute(webServer, {
         kind: 'exact',

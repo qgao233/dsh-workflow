@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Run history page: master-detail list/workbench aligned with the workflow and
  * instance list pages.
@@ -49,16 +50,16 @@ function valueText(value: unknown): string {
 }
 
 function triggerLabel(trigger: string): string {
-  if (trigger === 'cron') return '定时'
-  if (trigger === 'listen') return '监听'
-  return '手动'
+  if (trigger === 'cron') return tr("定时")
+  if (trigger === 'listen') return tr("监听")
+  return tr("手动")
 }
 
 function runSourceLabel(run: { runKind?: string; trigger: string }): string {
-  if (run.runKind === 'trial') return '试运行'
+  if (run.runKind === 'trial') return tr("试运行")
   if (run.runKind === 'instance') {
     const trigger = triggerLabel(run.trigger)
-    return trigger === '手动' ? '实例运行' : `实例运行 · ${trigger}`
+    return trigger === tr("手动") ? tr("实例运行") : tr('实例运行 · {trigger}', { trigger })
   }
   return triggerLabel(run.trigger)
 }
@@ -240,9 +241,9 @@ export function RunsView() {
   const batchDelete = async (): Promise<void> => {
     const runIds = [...selection.selected]
     if (runIds.length === 0) return
-    const ok = await dialogConfirm('批量删除运行记录', {
-      detail: `确定删除选中的 ${runIds.length} 条运行记录吗？删除后不可恢复。`,
-      confirmText: '删除',
+    const ok = await dialogConfirm(tr("批量删除运行记录"), {
+      detail: tr('确定删除选中的 {count} 条运行记录吗？删除后不可恢复。', { count: runIds.length }),
+      confirmText: tr("删除"),
       danger: true,
     })
     if (!ok) return
@@ -271,10 +272,10 @@ export function RunsView() {
     if (row === null) {
       return (
         <div className="wf-workbench">
-          <div className="wf-workbench__eyebrow">RUN · 运行记录</div>
+          <div className="wf-workbench__eyebrow">{tr("RUN · 运行记录")}</div>
           <div className="wf-workbench__empty">
-            <p className="wf-workbench__empty-title">选择一个运行记录</p>
-            <p>点击左侧列表项打开详情，按 ↑ / ↓ 可切换记录。</p>
+            <p className="wf-workbench__empty-title">{tr("选择一个运行记录")}</p>
+            <p>{tr("点击左侧列表项打开详情，按 ↑ / ↓ 可切换记录。")}</p>
           </div>
         </div>
       )
@@ -283,13 +284,13 @@ export function RunsView() {
     return (
       <div className="wf-workbench">
         <div className="wf-workbench__head">
-          <div className="wf-workbench__eyebrow">RUN · 运行记录</div>
+          <div className="wf-workbench__eyebrow">{tr("RUN · 运行记录")}</div>
           {!mobile && (
             <button
               className="wf-btn wf-btn--icon wf-btn--ghost wf-workbench__close"
               onClick={closePreview}
-              aria-label="关闭预览"
-              title="关闭预览"
+              aria-label={tr("关闭预览")}
+              title={tr("关闭预览")}
             >
               <IconDismiss size={16} />
             </button>
@@ -297,37 +298,37 @@ export function RunsView() {
         </div>
         <div className="wf-workbench__title-row">
           <h2 className="wf-workbench__title">{row.workflowName}</h2>
-          {row.archived === true && <span className="wf-run-kind wf-run-kind--archived">已归档</span>}
+          {row.archived === true && <span className="wf-run-kind wf-run-kind--archived">{tr("已归档")}</span>}
         </div>
         <p className="wf-workbench__desc">{row.runId}</p>
         <dl className="wf-workbench__meta">
           <div className="wf-workbench__kv">
-            <dt>状态</dt>
+            <dt>{tr("状态")}</dt>
             <dd>
               <span className={`wf-status wf-status--${row.status === 'ok' ? 'succeeded' : 'failed'}`}>
-                {row.status === 'ok' ? '成功' : `${row.failed} 节点失败`}
+                {row.status === 'ok' ? tr("成功") : tr('{count} 节点失败', { count: row.failed })}
               </span>
             </dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>来源</dt>
+            <dt>{tr("来源")}</dt>
             <dd>{runSourceLabel(row)}</dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>开始时间</dt>
+            <dt>{tr("开始时间")}</dt>
             <dd>{formatTime(row.startedAt)}</dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>耗时</dt>
+            <dt>{tr("耗时")}</dt>
             <dd>{seconds(row.durationMs)}</dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>节点数</dt>
+            <dt>{tr("节点数")}</dt>
             <dd>{row.nodeCount}</dd>
           </div>
           {row.instanceId !== undefined && (
             <div className="wf-workbench__kv">
-              <dt>实例</dt>
+              <dt>{tr("实例")}</dt>
               <dd>{row.instanceId}</dd>
             </div>
           )}
@@ -337,37 +338,35 @@ export function RunsView() {
             className="wf-btn"
             onClick={() => void archiveRuns([row.runId], row.archived !== true, false)}
           >
-            {row.archived === true ? '取消归档' : '归档'}
+            {row.archived === true ? tr("取消归档") : tr("归档")}
           </button>
           {row.instanceId !== undefined && (
             <button
               className="wf-btn"
               onClick={() => useAppStore.getState().openInstance(row.instanceId ?? null)}
             >
-              打开实例
-            </button>
+              {tr("打开实例")}</button>
           )}
           <button
             className="wf-btn wf-btn--primary"
             onClick={replay}
             disabled={current === null || current.doc === null}
-            title={current === null || current.doc === null ? '这次运行没有可回放的流程定义' : '在画布中回放这次运行'}
+            title={current === null || current.doc === null ? tr("这次运行没有可回放的流程定义") : tr("在画布中回放这次运行")}
           >
-            在画布回放
-          </button>
+            {tr("在画布回放")}</button>
         </div>
-        {detailLoading && selectedId === row.runId && <div className="wf-appempty">加载中…</div>}
+        {detailLoading && selectedId === row.runId && <div className="wf-appempty">{tr("加载中…")}</div>}
         {detailError !== '' && selectedId === row.runId && <div className="wf-apperror">{detailError}</div>}
         {current !== null && (
           <div className="wf-run-detail__body">
             <table className="wf-run-table">
               <thead>
                 <tr>
-                  <th>节点</th>
-                  <th>类型</th>
-                  <th>状态</th>
-                  <th>耗时</th>
-                  <th>输出 / 错误</th>
+                  <th>{tr("节点")}</th>
+                  <th>{tr("类型")}</th>
+                  <th>{tr("状态")}</th>
+                  <th>{tr("耗时")}</th>
+                  <th>{tr("输出 / 错误")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -380,7 +379,7 @@ export function RunsView() {
                       <td className="wf-run-table__kind">{node.kind}</td>
                       <td>
                         <span className={`wf-run-table__status wf-run-table__status--${node.status}`}>
-                          {node.status === 'ok' ? '成功' : node.status === 'error' ? '失败' : '跳过'}
+                          {node.status === 'ok' ? tr("成功") : node.status === 'error' ? tr("失败") : tr("跳过")}
                         </span>
                       </td>
                       <td className="wf-run-table__ms">{seconds(node.ms)}</td>
@@ -395,8 +394,8 @@ export function RunsView() {
               </tbody>
             </table>
             <div className="wf-run-detail__output">
-              <div className="wf-run-detail__outputTitle">最终输出</div>
-              <pre className="wf-run-detail__pre">{valueText(current.output) || '（这次运行没有返回值）'}</pre>
+              <div className="wf-run-detail__outputTitle">{tr("最终输出")}</div>
+              <pre className="wf-run-detail__pre">{valueText(current.output) || tr("（这次运行没有返回值）")}</pre>
             </div>
           </div>
         )}
@@ -408,17 +407,15 @@ export function RunsView() {
     <div className="wf-apppage">
       <div className="wf-apppage__head">
         <div>
-          <h1 className="wf-apppage__title">运行记录</h1>
-          <div className="wf-apppage__sub">记录流程的试运行与实例运行结果，可在画布中回放</div>
+          <h1 className="wf-apppage__title">{tr("运行记录")}</h1>
+          <div className="wf-apppage__sub">{tr("记录流程的试运行与实例运行结果，可在画布中回放")}</div>
         </div>
         <div className="wf-apppage__actions">
           <button className="wf-btn" onClick={() => void load()} disabled={loading}>
-            刷新
-          </button>
+            {tr("刷新")}</button>
           {!selection.selecting && (
             <button className="wf-btn" onClick={selection.enter} disabled={filtered.length === 0}>
-              选择
-            </button>
+              {tr("选择")}</button>
           )}
         </div>
       </div>
@@ -432,30 +429,30 @@ export function RunsView() {
             <div className="wf-instfilters">
               <input
                 className="wf-input"
-                placeholder="搜索流程名称 / 运行 ID / 实例 ID"
+                placeholder={tr("搜索流程名称 / 运行 ID / 实例 ID")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              <select className="wf-select" value={trigger} onChange={(e) => setTrigger(e.target.value)} aria-label="来源过滤">
-                <option value="">全部来源</option>
-                <option value="manual">手动</option>
-                <option value="cron">定时</option>
-                <option value="listen">监听</option>
+              <select className="wf-select" value={trigger} onChange={(e) => setTrigger(e.target.value)} aria-label={tr("来源过滤")}>
+                <option value="">{tr("全部来源")}</option>
+                <option value="manual">{tr("手动")}</option>
+                <option value="cron">{tr("定时")}</option>
+                <option value="listen">{tr("监听")}</option>
               </select>
-              <select className="wf-select" value={runKind} onChange={(e) => setRunKind(e.target.value)} aria-label="运行类型过滤">
-                <option value="">全部类型</option>
-                <option value="trial">试运行</option>
-                <option value="instance">实例运行</option>
+              <select className="wf-select" value={runKind} onChange={(e) => setRunKind(e.target.value)} aria-label={tr("运行类型过滤")}>
+                <option value="">{tr("全部类型")}</option>
+                <option value="trial">{tr("试运行")}</option>
+                <option value="instance">{tr("实例运行")}</option>
               </select>
               <select
                 className="wf-select"
                 value={archiveFilter}
                 onChange={(e) => setArchiveFilter(e.target.value as 'unarchived' | 'archived' | 'all')}
-                aria-label="归档过滤"
+                aria-label={tr("归档过滤")}
               >
-                <option value="unarchived">未归档</option>
-                <option value="archived">已归档</option>
-                <option value="all">全部记录</option>
+                <option value="unarchived">{tr("未归档")}</option>
+                <option value="archived">{tr("已归档")}</option>
+                <option value="all">{tr("全部记录")}</option>
               </select>
             </div>
 
@@ -477,24 +474,21 @@ export function RunsView() {
                   disabled={selection.selected.size === 0}
                   onClick={() => void archiveRuns([...selection.selected], true, true)}
                 >
-                  批量归档
-                </button>
+                  {tr("批量归档")}</button>
                 <button
                   type="button"
                   className="wf-btn wf-btn--xs"
                   disabled={selection.selected.size === 0}
                   onClick={() => void archiveRuns([...selection.selected], false, true)}
                 >
-                  批量取消归档
-                </button>
+                  {tr("批量取消归档")}</button>
                 <button
                   type="button"
                   className="wf-btn wf-btn--xs wf-btn--danger"
                   disabled={selection.selected.size === 0}
                   onClick={() => void batchDelete()}
                 >
-                  批量删除
-                </button>
+                  {tr("批量删除")}</button>
               </ListBatchBar>
             )}
 
@@ -502,10 +496,10 @@ export function RunsView() {
 
             <div className="wf-instlist">
               {loading ? (
-                <div className="wf-appempty">加载中…</div>
+                <div className="wf-appempty">{tr("加载中…")}</div>
               ) : filtered.length === 0 ? (
                 <div className="wf-appempty">
-                  <div>{runs.length === 0 ? '还没有运行记录' : '没有匹配的运行记录'}</div>
+                  <div>{runs.length === 0 ? tr("还没有运行记录") : tr("没有匹配的运行记录")}</div>
                 </div>
               ) : (
                 pagedRuns.map((run) => (
@@ -539,17 +533,17 @@ export function RunsView() {
                           checked={selection.selected.has(run.runId)}
                           onClick={(e) => e.stopPropagation()}
                           onChange={() => selection.toggle(run.runId)}
-                          aria-label={`选择 ${run.workflowName}`}
+                          aria-label={tr('选择 {name}', { name: run.workflowName })}
                         />
                       )}
                       <span className="wf-instrow__title-group">
                         <span className="wf-instrow__title" title={`${run.workflowName} · ${run.runId}`}>
                           {run.workflowName}
                         </span>
-                        {run.archived === true && <span className="wf-run-kind wf-run-kind--archived">已归档</span>}
+                        {run.archived === true && <span className="wf-run-kind wf-run-kind--archived">{tr("已归档")}</span>}
                       </span>
                       <span className={`wf-status wf-status--${run.status === 'ok' ? 'succeeded' : 'failed'}`}>
-                        {run.status === 'ok' ? '成功' : `${run.failed} 节点失败`}
+                        {run.status === 'ok' ? tr("成功") : tr('{count} 节点失败', { count: run.failed })}
                       </span>
                     </div>
                     <div className="wf-instrow__meta">
@@ -564,12 +558,12 @@ export function RunsView() {
                       >
                         {runSourceLabel(run)}
                       </span>
-                      <span>{run.nodeCount} 节点</span>
+                      <span>{run.nodeCount} {tr("节点")}</span>
                       <span>{formatTime(run.startedAt)}</span>
                     </div>
                     <div className="wf-instrow__desc">
                       {run.runId} · {seconds(run.durationMs)}
-                      {run.instanceId !== undefined ? ` · 实例 ${run.instanceId}` : ''}
+                      {run.instanceId !== undefined ? tr(' · 实例 {id}', { id: run.instanceId }) : ''}
                     </div>
                   </div>
                 ))
@@ -597,10 +591,10 @@ export function RunsView() {
             if (e.target === e.currentTarget) setSheetOpen(false)
           }}
         >
-          <div className="wf-sheet" role="dialog" aria-label="运行记录详情">
+          <div className="wf-sheet" role="dialog" aria-label={tr("运行记录详情")}>
             <div className="wf-sheet__handle" />
             <div className="wf-sheet__head">
-              <button className="wf-btn wf-btn--icon wf-btn--ghost" onClick={() => setSheetOpen(false)} aria-label="关闭">
+              <button className="wf-btn wf-btn--icon wf-btn--ghost" onClick={() => setSheetOpen(false)} aria-label={tr("关闭")}>
                 <IconDismiss size={16} />
               </button>
             </div>

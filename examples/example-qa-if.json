@@ -1,15 +1,12 @@
 {
   "version": 1,
   "name": "AI 问答·判断",
-  "description": "agent 回答后，if 判断是否提到 \"AI\" 并走不同分支",
+  "description": "子智能体回答后，if 判断是否提到 \"AI\" 并走不同分支",
   "nodes": [
     {
       "id": "q-trig",
       "type": "workflow",
-      "position": {
-        "x": 20,
-        "y": 240
-      },
+      "position": { "x": 40, "y": 240 },
       "data": {
         "kind": "trigger",
         "label": "问题",
@@ -19,23 +16,18 @@
     {
       "id": "q-agent",
       "type": "workflow",
-      "position": {
-        "x": 220,
-        "y": 240
-      },
+      "position": { "x": 380, "y": 240 },
       "data": {
         "kind": "agent",
         "label": "AI 回答",
-        "prompt": "用一句话回答用户的问题。"
+        "prompt": "用一句话回答用户的问题。",
+        "timeout": "120"
       }
     },
     {
       "id": "q-if",
       "type": "workflow",
-      "position": {
-        "x": 470,
-        "y": 240
-      },
+      "position": { "x": 720, "y": 240 },
       "data": {
         "kind": "if",
         "label": "提到AI?",
@@ -45,10 +37,7 @@
     {
       "id": "q-yes",
       "type": "workflow",
-      "position": {
-        "x": 700,
-        "y": 100
-      },
+      "position": { "x": 1060, "y": 60 },
       "data": {
         "kind": "output",
         "label": "提到AI",
@@ -58,10 +47,7 @@
     {
       "id": "q-no",
       "type": "workflow",
-      "position": {
-        "x": 700,
-        "y": 360
-      },
+      "position": { "x": 1060, "y": 420 },
       "data": {
         "kind": "output",
         "label": "没提AI",
@@ -70,27 +56,9 @@
     }
   ],
   "edges": [
-    {
-      "id": "qe1",
-      "source": "q-trig",
-      "target": "q-agent"
-    },
-    {
-      "id": "qe2",
-      "source": "q-agent",
-      "target": "q-if"
-    },
-    {
-      "id": "qe3",
-      "source": "q-if",
-      "target": "q-yes",
-      "sourceHandle": "true"
-    },
-    {
-      "id": "qe4",
-      "source": "q-if",
-      "target": "q-no",
-      "sourceHandle": "false"
-    }
+    { "id": "qe1", "source": "q-trig", "target": "q-agent" },
+    { "id": "qe2", "source": "q-agent", "target": "q-if" },
+    { "id": "qe3", "source": "q-if", "target": "q-yes", "sourceHandle": "true" },
+    { "id": "qe4", "source": "q-if", "target": "q-no", "sourceHandle": "false" }
   ]
 }

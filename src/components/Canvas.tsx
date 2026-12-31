@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Main canvas — React Flow wrapper wiring the store to the renderer.
  *
@@ -5,7 +6,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ReactFlow, Background, Controls, MiniMap, BackgroundVariant } from '@xyflow/react'
+import { ReactFlow, Background, MiniMap, BackgroundVariant } from '@xyflow/react'
 // The plugin bundle inlines this stylesheet once (see scripts/build-client.mjs);
 // the standalone Vite demo needs this import. esbuild drops it as a bare import.
 import './canvas.css'
@@ -16,22 +17,23 @@ import { Toolbar } from './Toolbar.js'
 import { Inspector } from './Inspector.js'
 import { NodePalette } from './NodePalette.js'
 import { FitViewOnChange } from './FitViewOnChange.js'
+import { graphAriaLabelConfig, GraphControls } from './GraphControls.js'
 import { IconAdd, IconDismiss } from './FluentIcons.js'
 
 const nodeTypes = { workflow: WorkflowNodeView }
 
 const DEFAULT_LABELS: Record<string, string> = {
-  trigger: '触发器',
-  schedule: '定时',
-  listen: '监听',
-  agent: 'Agent',
-  code: 'Python 脚本',
-  output: '输出',
+  get trigger() { return tr("触发器") },
+  get schedule() { return tr("定时") },
+  get listen() { return tr("监听") },
+  get agent() { return tr("子智能体") },
+  get code() { return tr("脚本") },
+  get output() { return tr("输出") },
   if: 'If',
   switch: 'Switch',
   loop: 'Loop',
   while: 'While',
-  note: '备注',
+  get note() { return tr("备注") },
 }
 
 type RFInstance = { screenToFlowPosition: (p: { x: number; y: number }) => { x: number; y: number } }
@@ -109,10 +111,9 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
       <Toolbar onExitNodeMode={onExitNodeMode} />
       {workflowSource === 'template' && (
         <div className="wf-builtin-banner" role="status">
-          <span className="wf-builtin-badge">内置模板</span>
+          <span className="wf-builtin-badge">{tr("内置模板")}</span>
           <span className="wf-builtin-banner__text">
-            当前为内置流程，无法直接保存；请点击「另存为」保存成自己的流程后再修改使用。
-          </span>
+            {tr("当前为内置流程，无法直接保存；请点击「另存为」保存成自己的流程后再修改使用。")}</span>
         </div>
       )}
       <div className="wf-main">
@@ -120,10 +121,9 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
           {trialRunAt !== null && (
             <div className="wf-debugbanner" role="status">
               <span className="wf-debugbanner__dot" aria-hidden="true" />
-              <span>试运行调试结果 · {trialRunAt}（不创建实例、不写入运行记录）</span>
+              <span>{tr("试运行调试结果 ·")} {trialRunAt}{tr("（不创建实例、不写入运行记录）")}</span>
               <button className="wf-btn wf-btn--xs" onClick={clearTrialRun}>
-                退出调试
-              </button>
+                {tr("退出调试")}</button>
             </div>
           )}
           <ReactFlow
@@ -149,12 +149,13 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
               rfRef.current = inst as unknown as RFInstance
             }}
             fitView
+            ariaLabelConfig={graphAriaLabelConfig()}
             proOptions={{ hideAttribution: true }}
             deleteKeyCode={null}
           >
             <FitViewOnChange nonce={fitViewNonce} />
             <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
-            <Controls />
+            <GraphControls />
             <MiniMap nodeColor="var(--wf-border-strong)" />
           </ReactFlow>
           {viewingRun !== null && (
@@ -164,11 +165,9 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
             >
               <span className="wf-runview__dot" aria-hidden="true" />
               <span className="wf-runview__text">
-                正在查看 {new Date(viewingRun.startedAt).toLocaleString()} 的运行
-              </span>
+                {tr("正在查看")} {new Date(viewingRun.startedAt).toLocaleString()} {tr("的运行")}</span>
               <button className="wf-runview__exit" onClick={exitRunView}>
-                返回编辑
-              </button>
+                {tr("返回编辑")}</button>
             </div>
           )}
           <div className="wf-canvas__tools">
@@ -177,7 +176,7 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
               onClick={() => setOpenPanel((v) => (v === 'nodes' ? null : 'nodes'))}
             >
               {openPanel === 'nodes' ? <IconDismiss size={15} /> : <IconAdd size={15} />}
-              {openPanel !== 'nodes' && '添加节点'}
+              {openPanel !== 'nodes' && tr("添加节点")}
             </button>
           </div>
           {openPanel === 'nodes' && <NodePalette />}

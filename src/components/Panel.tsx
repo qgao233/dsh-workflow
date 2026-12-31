@@ -18,6 +18,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { AppShell } from './AppShell.js'
 import { getColorScheme, reportTheme, subscribeColorScheme } from '../hostTheme.js'
+import { useLocaleRevision } from '../i18n/index.js'
 
 /** Props the client half supplies; the shell owns the rest of the panel's cell. */
 export interface PanelProps {
@@ -26,6 +27,7 @@ export interface PanelProps {
 }
 
 export function Panel({ onExit }: PanelProps) {
+  useLocaleRevision()
   const scheme = useSyncExternalStore(subscribeColorScheme, getColorScheme, getColorScheme)
 
   // Report the palette once the panel exists: the shell's alias tokens are

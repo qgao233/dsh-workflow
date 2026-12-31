@@ -4,9 +4,8 @@
  * Registers same-origin HTTP routes so canvas nodes can really execute on the
  * host, plus a scheduled-task engine (cron → host graph walker).
  *
- * - `/dsh-workflow/run` — execute a code node with the host Python interpreter
- *   (`python -u -c <code>`); the flow input arrives in `DSH_INPUT`. Python is
- *   the only code runtime: the former TypeScript/`ctx.ptcRuntime` path is gone.
+ * - `/dsh-workflow/run` — execute a script node with the host JS runtime
+ *   (`node --input-type=module -e <code>`); the flow input arrives in `DSH_INPUT`.
  * - `/dsh-workflow/run-agent` — delegate an agent node to a DSH
  *   subagent via `ctx.subagents.startActivation`, parented on a live root agent.
  * - `/dsh-workflow/{schedule,schedules,runs,models}` — schedule/list/runs

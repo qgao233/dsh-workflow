@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Right-hand Inspector — read-only summary of the selected node. Editing
  * happens inline inside the node card itself; schedule / listen nodes now
@@ -18,7 +19,7 @@ export function Inspector() {
   if (!node) {
     return (
       <aside className="wf-inspector wf-inspector--empty">
-        <p>点击节点查看摘要。</p>
+        <p>{tr("点击节点查看摘要。")}</p>
       </aside>
     )
   }
@@ -27,11 +28,11 @@ export function Inspector() {
 
   const stateText = d.lastRun
     ? d.lastRun.running
-      ? '运行中'
+      ? tr("运行中")
       : d.lastRun.error
-        ? '失败'
-        : '运行成功'
-    : '未运行'
+        ? tr("失败")
+        : tr("运行成功")
+    : tr("未运行")
   const stateClass = d.lastRun
     ? d.lastRun.running
       ? 'running'
@@ -64,13 +65,12 @@ export function Inspector() {
         {runState !== '' && <span className={`wf-node__state wf-node__state--${runState}`} aria-hidden="true" />}
         <div className="wf-node__header-actions">
           <button className="wf-btn wf-btn--xs wf-btn--danger" onClick={() => removeNode(node.id)}>
-            删除节点
-          </button>
+            {tr("删除节点")}</button>
         </div>
       </header>
 
       <section className="wf-summary">
-        <div className="wf-summary__eyebrow">SUMMARY · 当前状态</div>
+        <div className="wf-summary__eyebrow">{tr("SUMMARY · 当前状态")}</div>
         <h3 className="wf-summary__title">{d.label}</h3>
         <div className="wf-summary__state">
           <span className={`wf-status wf-status--${stateClass}`}>{stateText}</span>
@@ -87,7 +87,7 @@ export function Inspector() {
 
       {d.lastRun && (
         <section className="wf-summary">
-          <div className="wf-summary__eyebrow">RUNTIME · 运行结果</div>
+          <div className="wf-summary__eyebrow">{tr("RUNTIME · 运行结果")}</div>
           {d.kind !== 'output' && d.kind !== 'trigger' && d.lastRun.input !== undefined && d.lastRun.input !== '' && (
             <div className="wf-summary__block">
               <div className="wf-summary__block-label">Input</div>

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Instance canvas: same shell/header layout as the workflow designer, but the
  * structure graph is read-only and the instance's own data (node run results,
@@ -169,7 +170,7 @@ export function InstanceDetailView() {
     if (instance === null) return
     const next = draftName.trim()
     if (next === '') {
-      setError('实例名称不能为空')
+      setError(tr("实例名称不能为空"))
       setDraftName(instance.name)
       return
     }
@@ -185,9 +186,9 @@ export function InstanceDetailView() {
 
   const onReset = async (): Promise<void> => {
     if (instance === null) return
-    const ok = await dialogConfirm('重置实例', {
-      detail: '确定重置实例吗？将清空用户手动输入的数据与运行数据，恢复到刚创建时的状态（保留实例名称、流程定义和工作区）。',
-      confirmText: '重置',
+    const ok = await dialogConfirm(tr("重置实例"), {
+      detail: tr("确定重置实例吗？将重新读取对应流程定义的最新版本，清空用户手动输入的数据与运行数据，恢复为未运行状态（保留实例名称和工作区）。"),
+      confirmText: tr("重置"),
       danger: true,
     })
     if (!ok) return
@@ -198,24 +199,24 @@ export function InstanceDetailView() {
     if (instance === null) return
     const runningInstance = instance.status === 'running'
     const text = runningInstance
-      ? `确定停止实例「${instance.name}」吗？将停止其定时/监听运行时并从运行时移除。`
-      : '确定取消这个实例吗？'
-    const ok = await dialogConfirm(runningInstance ? '停止实例' : '取消实例', {
+      ? tr('确定停止实例「{name}」吗？将停止其定时/监听运行时并从运行时移除。', { name: instance.name })
+      : tr("确定取消这个实例吗？")
+    const ok = await dialogConfirm(runningInstance ? tr("停止实例") : tr("取消实例"), {
       detail: text,
-      confirmText: runningInstance ? '停止' : '取消',
+      confirmText: runningInstance ? tr("停止") : tr("取消"),
       danger: true,
     })
     if (!ok) return
     void callAction('cancel', {
-      reason: runningInstance ? '用户在实例画布停止' : '用户在实例画布取消',
+      reason: runningInstance ? tr("用户在实例画布停止") : tr("用户在实例画布取消"),
     })
   }
 
   const onDelete = async (): Promise<void> => {
     if (instance === null) return
-    const confirmed = await dialogConfirm('删除实例', {
-      detail: `确定删除实例「${instance.name}」吗？删除后不可恢复（不影响流程定义）。`,
-      confirmText: '删除',
+    const confirmed = await dialogConfirm(tr("删除实例"), {
+      detail: tr('确定删除实例「{name}」吗？删除后不可恢复（不影响流程定义）。', { name: instance.name }),
+      confirmText: tr("删除"),
       danger: true,
     })
     if (!confirmed) return
@@ -238,18 +239,18 @@ export function InstanceDetailView() {
     try {
       payload = JSON.parse(await file.text()) as unknown
     } catch {
-      setError('导入失败：文件不是有效的 JSON')
+      setError(tr("导入失败：文件不是有效的 JSON"))
       return
     }
     const confirmText =
       mode === 'structure'
-        ? '确定导入流程定义吗？将替换当前实例的冻结流程定义（仅未运行且无数据的实例允许）。'
+        ? tr("确定导入流程定义吗？将替换当前实例的冻结流程定义（仅未运行且无数据的实例允许）。")
         : mode === 'data'
-          ? '确定覆盖当前实例的运行数据吗？实例名称、工作区与流程定义保持不变，运行数据将被导入文件覆盖。'
-          : '确定导入吗？当前实例的流程定义与运行数据都将被导入文件覆盖（实例名称与工作区保持不变）。'
-    const confirmed = await dialogConfirm('导入实例', {
+          ? tr("确定覆盖当前实例的运行数据吗？实例名称、工作区与流程定义保持不变，运行数据将被导入文件覆盖。")
+          : tr("确定导入吗？当前实例的流程定义与运行数据都将被导入文件覆盖（实例名称与工作区保持不变）。")
+    const confirmed = await dialogConfirm(tr("导入实例"), {
       detail: confirmText,
-      confirmText: '导入',
+      confirmText: tr("导入"),
       danger: true,
     })
     if (!confirmed) return
@@ -282,17 +283,17 @@ export function InstanceDetailView() {
   const exportStructure = (): void => {
     if (instance === null) return
     setMenu(null)
-    downloadJson(`${safeFilePart(instance.name)}-流程定义.workflow.json`, instance.definitionSnapshot as WorkflowDocument)
+    downloadJson(tr('{name}-流程定义.workflow.json', { name: safeFilePart(instance.name) }), instance.definitionSnapshot as WorkflowDocument)
   }
 
   const exportData = (): void => {
     if (instance === null || fingerprint === null) {
       setMenu(null)
-      setError('缺少流程定义指纹，无法导出实例数据')
+      setError(tr("缺少流程定义指纹，无法导出实例数据"))
       return
     }
     setMenu(null)
-    downloadJson(`${safeFilePart(instance.name)}-实例数据.workflow-instance-data.json`, {
+    downloadJson(tr('{name}-实例数据.workflow-instance-data.json', { name: safeFilePart(instance.name) }), {
       format: 'dsh-workflow-instance-data',
       version: 1,
       structureFingerprint: fingerprint,
@@ -304,11 +305,11 @@ export function InstanceDetailView() {
   const exportBundle = (): void => {
     if (instance === null || fingerprint === null) {
       setMenu(null)
-      setError('缺少流程定义指纹，无法导出流程定义和数据')
+      setError(tr("缺少流程定义指纹，无法导出流程定义和数据"))
       return
     }
     setMenu(null)
-    downloadJson(`${safeFilePart(instance.name)}-流程定义和数据.workflow-instance.json`, {
+    downloadJson(tr('{name}-流程定义和数据.workflow-instance.json', { name: safeFilePart(instance.name) }), {
       format: 'dsh-workflow-instance-bundle',
       version: 1,
       structureFingerprint: fingerprint,
@@ -321,17 +322,16 @@ export function InstanceDetailView() {
   if (loading) {
     return (
       <div className="wf-apppage">
-        <div className="wf-appempty">加载中…</div>
+        <div className="wf-appempty">{tr("加载中…")}</div>
       </div>
     )
   }
   if (instance === null) {
     return (
       <div className="wf-apppage">
-        <div className="wf-apperror">{error || '实例不存在'}</div>
+        <div className="wf-apperror">{error || tr("实例不存在")}</div>
         <button className="wf-btn" onClick={() => openInstance(null)}>
-          返回实例列表
-        </button>
+          {tr("返回实例列表")}</button>
       </div>
     )
   }
@@ -345,7 +345,7 @@ export function InstanceDetailView() {
   const runtimeLabel = runtimeBadgeLabel(runtimeKinds)
   const workspaceTitle =
     instance.workspaceId === null
-      ? '未指定'
+      ? tr("未指定")
       : (workspaceOptions.find((w) => w.id === instance.workspaceId)?.title ?? instance.workspaceId)
   const sourceLabel = INSTANCE_TRIGGER_LABEL[instance.trigger]
   const sourceDetail =
@@ -363,10 +363,9 @@ export function InstanceDetailView() {
           <button
             className="wf-btn wf-btn--ghost"
             onClick={() => openInstance(null)}
-            title="返回实例列表"
+            title={tr("返回实例列表")}
           >
-            ← 实例列表
-          </button>
+            {tr("← 实例列表")}</button>
           <span className="wf-toolbar__divider" aria-hidden="true" />
           <input
             className="wf-name"
@@ -380,12 +379,12 @@ export function InstanceDetailView() {
                 e.currentTarget.blur()
               }
             }}
-            aria-label="实例名称"
+            aria-label={tr("实例名称")}
             maxLength={120}
             disabled={busyAction !== ''}
           />
           <span className="wf-toolbar__divider" aria-hidden="true" />
-          <span className="wf-wsreadonly" title="工作区在创建实例时固定，不可修改">
+          <span className="wf-wsreadonly" title={tr("工作区在创建实例时固定，不可修改")}>
             <svg viewBox="0 0 20 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M3 5.5a2 2 0 0 1 2-2h3.2c.5 0 1 .2 1.4.6l1 1h6.4a2 2 0 0 1 2 2v8.4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
             </svg>
@@ -397,9 +396,9 @@ export function InstanceDetailView() {
             <button
               className="wf-btn"
               onClick={() => setNodeCardsCollapsed((v) => !v)}
-              title={nodeCardsCollapsed ? '展开全部节点内容' : '折叠全部节点内容'}
+              title={nodeCardsCollapsed ? tr("展开全部节点内容") : tr("折叠全部节点内容")}
             >
-              {nodeCardsCollapsed ? '展开全部' : '折叠全部'}
+              {nodeCardsCollapsed ? tr("展开全部") : tr("折叠全部")}
             </button>
             <div className="wf-dropdown">
               <button
@@ -407,37 +406,29 @@ export function InstanceDetailView() {
                 onClick={() => setMenu(menu === 'import' ? null : 'import')}
                 disabled={busyAction !== '' || instance.status === 'running'}
               >
-                导入 ▾
-              </button>
+                {tr("导入 ▾")}</button>
               {menu === 'import' && (
                 <div className="wf-dropdown__menu" role="menu">
                   <button className="wf-dropdown__item" role="menuitem" onClick={() => pickImport('structure')}>
-                    流程定义
-                  </button>
+                    {tr("流程定义")}</button>
                   <button className="wf-dropdown__item" role="menuitem" onClick={() => pickImport('data')}>
-                    实例数据
-                  </button>
+                    {tr("实例数据")}</button>
                   <button className="wf-dropdown__item" role="menuitem" onClick={() => pickImport('bundle')}>
-                    流程定义和数据
-                  </button>
+                    {tr("流程定义和数据")}</button>
                 </div>
               )}
             </div>
             <div className="wf-dropdown">
               <button className="wf-btn" onClick={() => setMenu(menu === 'export' ? null : 'export')}>
-                导出 ▾
-              </button>
+                {tr("导出 ▾")}</button>
               {menu === 'export' && (
                 <div className="wf-dropdown__menu" role="menu">
                   <button className="wf-dropdown__item" role="menuitem" onClick={exportStructure}>
-                    流程定义
-                  </button>
+                    {tr("流程定义")}</button>
                   <button className="wf-dropdown__item" role="menuitem" onClick={exportData}>
-                    实例数据
-                  </button>
+                    {tr("实例数据")}</button>
                   <button className="wf-dropdown__item" role="menuitem" onClick={exportBundle}>
-                    流程定义和数据
-                  </button>
+                    {tr("流程定义和数据")}</button>
                 </div>
               )}
             </div>
@@ -447,7 +438,7 @@ export function InstanceDetailView() {
               className="wf-btn"
               onClick={() => void onReset()}
               disabled={busyAction !== '' || instance.status === 'running'}
-              title="重置用户手动输入的数据与运行数据，恢复成刚创建实例时的状态（保留名称、流程定义、工作区）"
+              title={tr("重置实例：重新读取对应流程定义的最新版本，清空手动输入与运行数据，恢复为未运行状态（保留名称与工作区）")}
             >
               <svg
                 className="wf-btn__icon"
@@ -464,26 +455,25 @@ export function InstanceDetailView() {
                 <path d="M4 4v6h6" />
                 <path d="M4.5 15a8 8 0 1 0 2.2-8.6L4 10" />
               </svg>
-              重置
-            </button>
+              {tr("重置")}</button>
             <button
               className="wf-btn wf-btn--primary wf-btn--run"
               onClick={onRun}
               disabled={instance.status === 'running' || instance.status === 'waiting' || busyAction !== ''}
               title={
                 instance.status === 'running'
-                  ? '实例正在运行'
+                  ? tr("实例正在运行")
                   : instance.status === 'waiting'
-                    ? '实例正在等待人工处理，暂不能直接运行'
+                    ? tr("实例正在等待人工处理，暂不能直接运行")
                     : instance.status === 'idle'
-                      ? '开始运行该实例'
-                      : '直接重新运行该实例（保留已输入的数据，重新生成运行结果）'
+                      ? tr("开始运行该实例")
+                      : tr("直接重新运行该实例（保留已输入的数据，重新生成运行结果）")
               }
             >
               <svg className="wf-btn__icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
                 <path d="M8 5v14l11-7z" />
               </svg>
-              {running ? '运行中…' : '运行'}
+              {running ? tr("运行中…") : tr("运行")}
             </button>
             {canCancel ? (
               <button
@@ -492,21 +482,20 @@ export function InstanceDetailView() {
                 disabled={busyAction !== ''}
                 title={
                   instance.status === 'running'
-                    ? '停止该实例并移出定时/监听运行时'
-                    : '取消等待人工处理的实例'
+                    ? tr("停止该实例并移出定时/监听运行时")
+                    : tr("取消等待人工处理的实例")
                 }
               >
-                {instance.status === 'running' ? '停止实例' : '取消实例'}
+                {instance.status === 'running' ? tr("停止实例") : tr("取消实例")}
               </button>
             ) : (
               <button
                 className="wf-btn wf-btn--danger"
                 onClick={() => void onDelete()}
                 disabled={busyAction !== ''}
-                title="永久删除该实例（不影响流程定义）"
+                title={tr("永久删除该实例（不影响流程定义）")}
               >
-                删除实例
-              </button>
+                {tr("删除实例")}</button>
             )}
           </div>
         </div>
@@ -514,24 +503,24 @@ export function InstanceDetailView() {
 
       <div className="wf-instmetarow">
         <span className="wf-instmetarow__item">
-          <b>流程定义</b>
+          <b>{tr("流程定义")}</b>
           {instance.workflowName}
         </span>
         <span className="wf-instmetarow__item">
-          <b>实例 ID</b>
+          <b>{tr("实例 ID")}</b>
           {instance.id}
         </span>
         <span className="wf-instmetarow__item">
-          <b>来源</b>
+          <b>{tr("来源")}</b>
           {sourceLabel}
           {sourceDetail}
         </span>
         <span className="wf-instmetarow__item">
-          <b>创建</b>
+          <b>{tr("创建")}</b>
           {formatTime(instance.createdAt)}
         </span>
         <span className="wf-instmetarow__item">
-          <b>更新</b>
+          <b>{tr("更新")}</b>
           {formatTime(instance.updatedAt)}
         </span>
         <span className={`wf-status wf-status--${instance.status}`}>{INSTANCE_STATUS_LABEL[instance.status]}</span>
@@ -543,8 +532,7 @@ export function InstanceDetailView() {
         <div className="wf-runtime-banner" role="status" title={runtimeBadgeTitle()}>
           <span className="wf-runtime-badge">{runtimeLabel}</span>
           <span className="wf-runtime-banner__text">
-            该实例包含定时/监听节点：运行后持续生效并进入运行时，需人工点击「停止实例」停止并从运行时移出。
-          </span>
+            {tr("该实例包含定时/监听节点：运行后持续生效并进入运行时，需人工点击「停止实例」停止并从运行时移出。")}</span>
         </div>
       )}
 

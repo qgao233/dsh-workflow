@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Application shell: top bar (product name, global workspace selector, help),
  * left navigation (工作流 / 实例 / 自动化 / 预设) and the active page.
@@ -32,12 +33,12 @@ import {
   IconWorkflows,
 } from './FluentIcons.js'
 
-const NAV_ITEMS: Array<{ key: PrimaryView; label: string; Icon: typeof IconWorkflows }> = [
-  { key: 'workflows', label: '工作流', Icon: IconWorkflows },
-  { key: 'instances', label: '实例', Icon: IconInstances },
-  { key: 'automation', label: '自动化', Icon: IconAutomation },
-  { key: 'runs', label: '运行记录', Icon: IconRuns },
-  { key: 'presets', label: '预设', Icon: IconSettings },
+const NAV_ITEMS: Array<{ key: PrimaryView; get label(): string; Icon: typeof IconWorkflows }> = [
+  { key: 'workflows', get label() { return tr("工作流") }, Icon: IconWorkflows },
+  { key: 'instances', get label() { return tr("实例") }, Icon: IconInstances },
+  { key: 'automation', get label() { return tr("自动化") }, Icon: IconAutomation },
+  { key: 'runs', get label() { return tr("运行记录") }, Icon: IconRuns },
+  { key: 'presets', get label() { return tr("预设") }, Icon: IconSettings },
 ]
 
 export function AppShell({ onExit }: { onExit?: () => void }) {
@@ -83,7 +84,7 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
     <div className="wf-shell wf-app">
       <header className="wf-appbar">
         <div className="wf-appbar__brand">
-          <span className="wf-appbar__label">默认全局工作区</span>
+          <span className="wf-appbar__label">{tr("默认全局工作区")}</span>
         </div>
         <div className="wf-appbar__center">
           <WorkspacePicker
@@ -94,22 +95,22 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
           />
         </div>
         <div className="wf-appbar__actions">
-          <button className="wf-help-btn" onClick={() => setShowHelp(true)} title="使用文档" aria-label="使用文档">
+          <button className="wf-help-btn" onClick={() => setShowHelp(true)} title={tr("使用文档")} aria-label={tr("使用文档")}>
             <IconHelp size={18} />
           </button>
         </div>
       </header>
 
       <div className="wf-appbody">
-        <nav className={navCollapsed ? 'wf-appnav wf-appnav--collapsed' : 'wf-appnav'} aria-label="主导航">
+        <nav className={navCollapsed ? 'wf-appnav wf-appnav--collapsed' : 'wf-appnav'} aria-label={tr("主导航")}>
           <button
             className="wf-appnav__toggle"
             onClick={() => setNavCollapsed(!navCollapsed)}
-            title={navCollapsed ? '展开导航' : '折叠导航'}
-            aria-label="折叠导航"
+            title={navCollapsed ? tr("展开导航") : tr("折叠导航")}
+            aria-label={tr("折叠导航")}
           >
             {navCollapsed ? <IconChevronRight size={18} /> : <IconChevronLeft size={18} />}
-            {!navCollapsed && <span className="wf-appnav__label">收起导航</span>}
+            {!navCollapsed && <span className="wf-appnav__label">{tr("收起导航")}</span>}
           </button>
           {NAV_ITEMS.map((item) => (
             <button
@@ -140,11 +141,11 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
             <div className="wf-apppage">
               <div className="wf-apppage__head">
                 <div>
-                  <h1 className="wf-apppage__title">预设与模板</h1>
-                  <div className="wf-apppage__sub">预设、模板库与默认项管理将在后续阶段提供</div>
+                  <h1 className="wf-apppage__title">{tr("预设与模板")}</h1>
+                  <div className="wf-apppage__sub">{tr("预设、模板库与默认项管理将在后续阶段提供")}</div>
                 </div>
               </div>
-              <div className="wf-appempty">当前阶段暂未开放预设编辑</div>
+              <div className="wf-appempty">{tr("当前阶段暂未开放预设编辑")}</div>
             </div>
           )}
         </main>

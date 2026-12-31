@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Workspace picker for the canvas toolbar.
  *
@@ -147,7 +148,7 @@ export function WorkspacePicker({
   }, [open])
 
   const runnerLive = selected?.runner?.live === true
-  const label = selected?.title ?? (error !== '' ? '工作区不可用' : '选择工作区')
+  const label = selected?.title ?? (error !== '' ? tr("工作区不可用") : tr("选择工作区"))
 
   return (
     <div className="wf-ws" ref={rootRef}>
@@ -159,14 +160,14 @@ export function WorkspacePicker({
         aria-expanded={open}
         title={
           error !== ''
-            ? `工作区不可用：${error}`
-            : `${selected?.path ?? ''}\nAgent 节点在该工作区的运行会话下执行`
+            ? tr('工作区不可用：{error}', { error })
+            : `${selected?.path ?? ''}\n${tr('子智能体节点在该工作区的运行会话下执行')}`
         }
         onClick={toggleMenu}
       >
         <FolderIcon />
         <span className="wf-ws__label">{label}</span>
-        {runnerLive && <span className="wf-ws__dot" aria-label="运行会话已就绪" />}
+        {runnerLive && <span className="wf-ws__dot" aria-label={tr("运行会话已就绪")} />}
         <ChevronIcon />
       </button>
 
@@ -176,11 +177,11 @@ export function WorkspacePicker({
             ref={menuRef}
             className="wf-ws__menu wf-ws__menu--portal"
             role="listbox"
-            aria-label="执行工作区"
+            aria-label={tr("执行工作区")}
             style={{ top: menuPos.top, left: menuPos.left, width: menuPos.width }}
           >
             {error !== '' && <div className="wf-ws__error">{error}</div>}
-            {options.length === 0 && <div className="wf-ws__empty">还没有工作区，先在侧边栏添加一个。</div>}
+            {options.length === 0 && <div className="wf-ws__empty">{tr("还没有工作区，先在侧边栏添加一个。")}</div>}
             {options.map((option) => {
               const active = option.id === value
               const live = option.runner?.live === true
@@ -201,12 +202,12 @@ export function WorkspacePicker({
                   <span className="wf-ws__rowText">
                     <span className="wf-ws__rowTitle">
                       {option.title}
-                      {option.isDefault === true && <span className="wf-ws__badge">默认</span>}
+                      {option.isDefault === true && <span className="wf-ws__badge">{tr("默认")}</span>}
                     </span>
-                    <span className="wf-ws__rowPath">{option.path ?? '（未知路径）'}</span>
+                    <span className="wf-ws__rowPath">{option.path ?? tr("（未知路径）")}</span>
                   </span>
                   <span className={`wf-ws__rowState${live ? ' wf-ws__rowState--live' : ''}`}>
-                    {live ? '运行会话已就绪' : archived ? '会话已归档' : '首次运行将创建会话'}
+                    {live ? tr("运行会话已就绪") : archived ? tr("会话已归档") : tr("首次运行将创建会话")}
                   </span>
                 </button>
               )

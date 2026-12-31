@@ -23,6 +23,7 @@
 import React from 'react'
 import { Panel } from './components/Panel.js'
 import { getColorScheme, reportTheme, setColorScheme } from './hostTheme.js'
+import { installLocale, LOCALE_NAMESPACE, tr, type LocaleServiceLike } from './i18n/index.js'
 import rfCss from '@xyflow/react/dist/style.css'
 import canvasCss from './components/canvas.css'
 
@@ -34,7 +35,7 @@ export const name = 'dsh-workflow'
  * the canvas can follow it; `layout` is reached through a nested inject so a
  * host without it still shows the canvas.
  */
-export const inject = ['slots', 'theme'] as const
+export const inject = ['slots', 'theme', 'locale'] as const
 
 /** The `main` key and the `sidebar.panellist` id this package registers. */
 const PANEL_ID = 'dsh-workflow'
@@ -46,7 +47,7 @@ const PANEL_ID = 'dsh-workflow'
 const PANEL_ORDER = 30
 
 /** Shown on the sidebar row and used as the panel's accessible name. */
-const ENTRY_LABEL = 'DSH 工作流'
+const entryLabel = (): string => tr('DSH 工作流')
 
 interface LayoutServiceLike {
   selectPanel(panelId: string | null): void
@@ -62,6 +63,7 @@ interface ClientContextLike {
   effect?(callback: () => unknown, label?: string): void
   on?(event: string, callback: () => void): () => void
   theme?: ThemeServiceLike
+  locale?: LocaleServiceLike
   slots: {
     inject(slot: string, register: () => unknown): () => void
     register(options: Record<string, unknown>, render: (props: Record<string, unknown>) => unknown): unknown
@@ -114,6 +116,20 @@ function WorkflowIcon({ size = 16, active = false }: PanelIconProps) {
 export function apply(ctx: ClientContextLike): void {
   ensureStyles()
 
+  // Register our UI dictionaries on the host locale service and follow its
+  // active language. The host locale runtime is synchronous and available at
+  // activation; without it copy falls back to the Chinese source keys.
+  const locale = ctx.locale
+  if (locale !== undefined) {
+    const install = (): (() => void) | undefined =>
+      typeof ctx.effect === 'function' ? undefined : installLocale(locale)
+    if (typeof ctx.effect === 'function') {
+      ctx.effect(() => installLocale(locale), 'dsh-workflow: locale')
+    } else {
+      void install()
+    }
+  }
+
   // `layout` owns panel selection; without it the canvas still renders and the
   // close button is simply absent.
   let layout: LayoutServiceLike | undefined
@@ -142,14 +158,14 @@ export function apply(ctx: ClientContextLike): void {
 
   ctx.slots.inject('main', () =>
     ctx.slots.register(
-      { name: 'main', key: PANEL_ID, label: () => ENTRY_LABEL },
+      { name: 'main', key: PANEL_ID, label: () => entryLabel(), locale: LOCALE_NAMESPACE },
       () => React.createElement(Panel, { onExit: exitPanel }),
     ),
   )
 
   ctx.slots.inject('sidebar.panellist', () =>
     ctx.slots.register(
-      { name: 'sidebar.panellist', id: PANEL_ID, order: PANEL_ORDER, label: () => ENTRY_LABEL },
+      { name: 'sidebar.panellist', id: PANEL_ID, order: PANEL_ORDER, label: () => entryLabel(), locale: LOCALE_NAMESPACE },
       (owner?: Record<string, unknown>) =>
         React.createElement(WorkflowIcon, {
           size: typeof owner?.size === 'number' ? owner.size : 16,

@@ -6,10 +6,7 @@
     {
       "id": "wh-trig",
       "type": "workflow",
-      "position": {
-        "x": 20,
-        "y": 240
-      },
+      "position": { "x": 40, "y": 240 },
       "data": {
         "kind": "trigger",
         "label": "初始状态",
@@ -19,10 +16,7 @@
     {
       "id": "wh-while",
       "type": "workflow",
-      "position": {
-        "x": 220,
-        "y": 240
-      },
+      "position": { "x": 380, "y": 240 },
       "data": {
         "kind": "while",
         "label": "直到完成",
@@ -34,24 +28,19 @@
     {
       "id": "wh-code",
       "type": "workflow",
-      "position": {
-        "x": 440,
-        "y": 240
-      },
+      "position": { "x": 720, "y": 240 },
       "data": {
         "kind": "code",
         "label": "状态机",
-        "language": "python",
-        "code": "import os\ns = os.environ.get('DSH_INPUT', '').strip()\nif s == '待处理':\n    print('处理中')\nelif s == '处理中':\n    print('完成')\nelse:\n    print(s)"
+        "language": "esm-js",
+        "timeout": "120",
+        "code": "const s = (process.env.DSH_INPUT ?? '').trim()\nif (s === '待处理') console.log('处理中')\nelse if (s === '处理中') console.log('完成')\nelse console.log(s)"
       }
     },
     {
       "id": "wh-if",
       "type": "workflow",
-      "position": {
-        "x": 660,
-        "y": 240
-      },
+      "position": { "x": 1060, "y": 240 },
       "data": {
         "kind": "if",
         "label": "是否处理中?",
@@ -61,10 +50,7 @@
     {
       "id": "wh-out",
       "type": "workflow",
-      "position": {
-        "x": 220,
-        "y": 480
-      },
+      "position": { "x": 380, "y": 580 },
       "data": {
         "kind": "output",
         "label": "状态推进",
@@ -73,42 +59,11 @@
     }
   ],
   "edges": [
-    {
-      "id": "whe1",
-      "source": "wh-trig",
-      "target": "wh-while",
-      "targetHandle": "in"
-    },
-    {
-      "id": "whe2",
-      "source": "wh-while",
-      "target": "wh-code",
-      "sourceHandle": "iterate"
-    },
-    {
-      "id": "whe3",
-      "source": "wh-code",
-      "target": "wh-if"
-    },
-    {
-      "id": "whe4",
-      "source": "wh-if",
-      "target": "wh-while",
-      "sourceHandle": "true",
-      "targetHandle": "back"
-    },
-    {
-      "id": "whe5",
-      "source": "wh-if",
-      "target": "wh-while",
-      "sourceHandle": "false",
-      "targetHandle": "back"
-    },
-    {
-      "id": "whe6",
-      "source": "wh-while",
-      "target": "wh-out",
-      "sourceHandle": "done"
-    }
+    { "id": "whe1", "source": "wh-trig", "target": "wh-while", "targetHandle": "in" },
+    { "id": "whe2", "source": "wh-while", "target": "wh-code", "sourceHandle": "iterate" },
+    { "id": "whe3", "source": "wh-code", "target": "wh-if" },
+    { "id": "whe4", "source": "wh-if", "target": "wh-while", "sourceHandle": "true", "targetHandle": "back" },
+    { "id": "whe5", "source": "wh-if", "target": "wh-while", "sourceHandle": "false", "targetHandle": "back" },
+    { "id": "whe6", "source": "wh-while", "target": "wh-out", "sourceHandle": "done" }
   ]
 }

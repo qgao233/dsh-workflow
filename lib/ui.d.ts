@@ -19,6 +19,7 @@
  *
  * @module client
  */
+import { type LocaleServiceLike } from './i18n/index.js';
 export declare const name = "dsh-workflow";
 /**
  * Client cordis services this half needs. `slots` is what makes the panel and
@@ -26,7 +27,7 @@ export declare const name = "dsh-workflow";
  * the canvas can follow it; `layout` is reached through a nested inject so a
  * host without it still shows the canvas.
  */
-export declare const inject: readonly ["slots", "theme"];
+export declare const inject: readonly ["slots", "theme", "locale"];
 interface LayoutServiceLike {
     selectPanel(panelId: string | null): void;
 }
@@ -45,6 +46,7 @@ interface ClientContextLike {
     effect?(callback: () => unknown, label?: string): void;
     on?(event: string, callback: () => void): () => void;
     theme?: ThemeServiceLike;
+    locale?: LocaleServiceLike;
     slots: {
         inject(slot: string, register: () => unknown): () => void;
         register(options: Record<string, unknown>, render: (props: Record<string, unknown>) => unknown): unknown;

@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * In-page dialog system replacing native browser alert / confirm / prompt.
  * Dialogs are queued and rendered by the single <DialogHost /> mounted in
@@ -75,8 +76,8 @@ export function dialogAlert(
       kind: 'alert',
       title,
       detail: options.detail,
-      confirmText: options.confirmText ?? '知道了',
-      cancelText: '取消',
+      confirmText: options.confirmText ?? tr("知道了"),
+      cancelText: tr("取消"),
       danger: false,
       resolve: () => resolve(),
     })
@@ -97,8 +98,8 @@ export function dialogConfirm(
       kind: 'confirm',
       title,
       detail: options.detail,
-      confirmText: options.confirmText ?? '确定',
-      cancelText: options.cancelText ?? '取消',
+      confirmText: options.confirmText ?? tr("确定"),
+      cancelText: options.cancelText ?? tr("取消"),
       danger: options.danger === true,
       resolve: (value) => resolve(value === true),
     })
@@ -120,8 +121,8 @@ export function dialogPrompt(
       kind: 'prompt',
       title,
       detail: options.detail,
-      confirmText: options.confirmText ?? '确定',
-      cancelText: options.cancelText ?? '取消',
+      confirmText: options.confirmText ?? tr("确定"),
+      cancelText: options.cancelText ?? tr("取消"),
       danger: false,
       defaultValue,
       placeholder: options.placeholder,

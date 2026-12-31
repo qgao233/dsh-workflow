@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Workflow library drawer — saved workflows plus the shipped templates.
  *
@@ -142,7 +143,7 @@ export function WorkflowLibrary() {
       if (id === useCanvasStore.getState().workflowId && typeof data.name === 'string') {
         useCanvasStore.getState().setWorkflowName(data.name)
       }
-      setNotice(typeof data.name === 'string' && data.name !== trimmed ? `同名，已改为「${data.name}」` : '')
+      setNotice(typeof data.name === 'string' && data.name !== trimmed ? tr('同名，已改为「{name}」', { name: data.name }) : '')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -157,7 +158,7 @@ export function WorkflowLibrary() {
       if (data.error !== undefined) throw new Error(data.error)
       // The open canvas keeps its nodes; it just stops being tied to a file.
       if (id === useCanvasStore.getState().workflowId) useCanvasStore.getState().setWorkflowId(null)
-      setNotice('已删除')
+      setNotice(tr("已删除"))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     }
@@ -167,10 +168,10 @@ export function WorkflowLibrary() {
   return (
     <div className="wf-palette wf-palette--workflows" ref={rootRef}>
       <div className="wf-palette__body">
-        {loading && rows.length === 0 && <div className="wf-palette__group-title">加载中…</div>}
-        {!loading && error !== '' && <div className="wf-palette__group-title">读取失败：{error}</div>}
+        {loading && rows.length === 0 && <div className="wf-palette__group-title">{tr("加载中…")}</div>}
+        {!loading && error !== '' && <div className="wf-palette__group-title">{tr("读取失败：")}{error}</div>}
         {!loading && error === '' && rows.length === 0 && (
-          <div className="wf-palette__group-title">还没有工作流</div>
+          <div className="wf-palette__group-title">{tr("还没有工作流")}</div>
         )}
         {rows.map((row) => (
           <div
@@ -199,12 +200,12 @@ export function WorkflowLibrary() {
                   if (e.key === 'Escape') setRenaming(null)
                 }}
                 onBlur={() => void commitRename()}
-                aria-label="工作流名称"
+                aria-label={tr("工作流名称")}
               />
             ) : (
               <span className="wf-palette__label">{row.name}</span>
             )}
-            <span className="wf-wfitem__meta">{row.source === 'template' ? '内置' : row.nodeCount}</span>
+            <span className="wf-wfitem__meta">{row.source === 'template' ? tr("内置") : row.nodeCount}</span>
             {row.source !== 'template' && (
               <button
                 type="button"
@@ -219,8 +220,8 @@ export function WorkflowLibrary() {
                   const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 96))
                   setMenu({ id: row.id, name: row.name, x: left, y: top })
                 }}
-                aria-label="更多操作"
-                title="更多操作"
+                aria-label={tr("更多操作")}
+                title={tr("更多操作")}
               >
                 ⋯
               </button>
@@ -229,7 +230,7 @@ export function WorkflowLibrary() {
         ))}
       </div>
       <div className="wf-palette__hint">
-        {notice !== '' ? notice : '点击加载到画布（内置示例会另存为新工作流），或拖到右侧'}
+        {notice !== '' ? notice : tr("点击加载到画布（内置示例会另存为新工作流），或拖到右侧")}
       </div>
       {menu !== null &&
         createPortal(
@@ -245,11 +246,9 @@ export function WorkflowLibrary() {
                 setRenaming({ id: menu.id, text: menu.name })
               }}
             >
-              重命名
-            </button>
+              {tr("重命名")}</button>
             <button type="button" className="wf-wfitem__pop-danger" onClick={() => void remove(menu.id)}>
-              删除
-            </button>
+              {tr("删除")}</button>
           </div>,
           overlayHost(),
         )}

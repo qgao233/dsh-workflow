@@ -1,15 +1,12 @@
 {
   "version": 1,
   "name": "定时 · 新闻摘要",
-  "description": "每天 08:30 python 拉取 AIHOT 热点 → agent 总结 → 输出",
+  "description": "每天 08:30 脚本拉取 AIHOT 热点 → 子智能体总结 → 输出",
   "nodes": [
     {
       "id": "n-trig",
       "type": "workflow",
-      "position": {
-        "x": 20,
-        "y": 220
-      },
+      "position": { "x": 40, "y": 220 },
       "data": {
         "kind": "schedule",
         "label": "每日定时",
@@ -20,37 +17,30 @@
     {
       "id": "n-fetch",
       "type": "workflow",
-      "position": {
-        "x": 230,
-        "y": 220
-      },
+      "position": { "x": 380, "y": 220 },
       "data": {
         "kind": "code",
         "label": "拉取新闻",
-        "language": "python",
-        "code": "import json, urllib.request\nreq = urllib.request.Request('https://aihot.news/api/v1/items?mode=selected&window=7d&limit=10', headers={'User-Agent': 'aihot-api/2.0.0'})\ntry:\n  with urllib.request.urlopen(req, timeout=20) as r:\n    data = json.load(r)\n  items = data.get('items') or data.get('data') or []\n  lines = []\n  for it in items[:8]:\n    t = it.get('title', '')\n    s = it.get('summary', '')\n    src = (it.get('source') or {}).get('name', '')\n    link = (it.get('links') or {}).get('aihot', '')\n    lines.append(f\"[{src}] {t}\\n   {s}\\n   {link}\")\n  print('\\n'.join(lines) or 'no data')\nexcept Exception as e:\n  print('news fetch failed: ' + str(e))"
+        "language": "esm-js",
+        "timeout": "120",
+        "code": "const url = 'https://aihot.news/api/v1/items?mode=selected&window=7d&limit=10'\ntry {\n  const res = await fetch(url, { headers: { 'User-Agent': 'aihot-api/2.0.0' } })\n  if (!res.ok) throw new Error(`HTTP ${res.status}`)\n  const data = await res.json()\n  const items = data.items || data.data || []\n  const lines = items.slice(0, 8).map((it) => {\n    const t = it.title || ''\n    const s = it.summary || ''\n    const src = (it.source && it.source.name) || ''\n    const link = (it.links && it.links.aihot) || ''\n    return `[${src}] ${t}\\n   ${s}\\n   ${link}`\n  })\n  console.log(lines.join('\\n') || 'no data')\n} catch (e) {\n  console.log('news fetch failed: ' + (e && e.message ? e.message : String(e)))\n}"
       }
     },
     {
       "id": "n-agent",
       "type": "workflow",
-      "position": {
-        "x": 470,
-        "y": 220
-      },
+      "position": { "x": 720, "y": 220 },
       "data": {
         "kind": "agent",
         "label": "总结新闻",
-        "prompt": "请把下面的 AI 热点整理成一段简洁的中文简报，按重要度排序，每条只保留标题和一句摘要，不要罗列原始 JSON。"
+        "prompt": "请把下面的 AI 热点整理成一段简洁的中文简报，按重要度排序，每条只保留标题和一句摘要，不要罗列原始 JSON。",
+        "timeout": "120"
       }
     },
     {
       "id": "n-out",
       "type": "workflow",
-      "position": {
-        "x": 730,
-        "y": 220
-      },
+      "position": { "x": 1060, "y": 220 },
       "data": {
         "kind": "output",
         "label": "输出",
@@ -59,20 +49,8 @@
     }
   ],
   "edges": [
-    {
-      "id": "ne1",
-      "source": "n-trig",
-      "target": "n-fetch"
-    },
-    {
-      "id": "ne2",
-      "source": "n-fetch",
-      "target": "n-agent"
-    },
-    {
-      "id": "ne3",
-      "source": "n-agent",
-      "target": "n-out"
-    }
+    { "id": "ne1", "source": "n-trig", "target": "n-fetch" },
+    { "id": "ne2", "source": "n-fetch", "target": "n-agent" },
+    { "id": "ne3", "source": "n-agent", "target": "n-out" }
   ]
 }

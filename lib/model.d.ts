@@ -76,8 +76,8 @@ export type WorkflowNodeData = {
     enabled?: boolean;
     /** kind === 'listen': optional cap on concurrent active instances for this listener (empty = unlimited). */
     maxConcurrent?: string;
-    /** Code language (kind === 'code'). Python only; the field is kept for
-     *  document compatibility and older canvases are re-run as Python. */
+    /** Script language (kind === 'code' | 'listen'). Currently only ESM JS; stored
+     *  for forward compatibility. */
     language?: string;
     /** Per-node runtime timeout in seconds (kind === 'code' | 'agent'); the host
      *  aborts the run past this and the node is recorded as a failure. */

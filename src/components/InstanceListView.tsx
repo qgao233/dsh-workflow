@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Instance list page: searchable / filterable list of workflow instances.
  * Desktop uses a 440px master list + preview workbench that opens only after
@@ -255,13 +256,13 @@ export function InstanceListView() {
     if (action !== 'run') {
       const confirmText =
         action === 'delete'
-          ? `确定删除实例「${row?.name ?? id}」吗？删除后不可恢复（不影响流程定义）。`
+          ? tr('确定删除实例「{name}」吗？删除后不可恢复（不影响流程定义）。', { name: row?.name ?? id })
           : row?.status === 'running'
-            ? `确定停止实例「${row?.name ?? id}」吗？将停止其定时/监听运行时并从运行时移除。`
-            : '确定取消这个实例吗？'
-      const ok = await dialogConfirm(longRunning ? '停止实例' : action === 'delete' ? '删除实例' : '取消实例', {
+            ? tr('确定停止实例「{name}」吗？将停止其定时/监听运行时并从运行时移除。', { name: row?.name ?? id })
+            : tr("确定取消这个实例吗？")
+      const ok = await dialogConfirm(longRunning ? tr("停止实例") : action === 'delete' ? tr("删除实例") : tr("取消实例"), {
         detail: confirmText,
-        confirmText: action === 'delete' ? '删除' : longRunning ? '停止' : '取消',
+        confirmText: action === 'delete' ? tr("删除") : longRunning ? tr("停止") : tr("取消"),
         danger: true,
       })
       if (!ok) return
@@ -277,7 +278,7 @@ export function InstanceListView() {
           instanceId: id,
           action,
           ...(action === 'run' && row?.revision !== undefined ? { expectedRevision: row.revision } : {}),
-          ...(action === 'cancel' ? { payload: { reason: '用户从列表取消' } } : {}),
+          ...(action === 'cancel' ? { payload: { reason: tr("用户从列表取消") } } : {}),
         }),
       })
       const data = (await res.json().catch(() => ({}))) as { error?: string }
@@ -346,7 +347,7 @@ export function InstanceListView() {
         failures.push(`${row.name}: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
-    if (failures.length > 0) setError(`部分运行失败：${failures.join('；')}`)
+    if (failures.length > 0) setError(tr('部分运行失败：{failures}', { failures: failures.join(tr('；')) }))
     selection.exit()
     setBatchBusy(false)
     await load()
@@ -357,9 +358,9 @@ export function InstanceListView() {
       (row) => selection.selected.has(row.id) && (row.status === 'running' || row.status === 'waiting'),
     )
     if (targets.length === 0) return
-    const ok = await dialogConfirm('批量停止实例', {
-      detail: `确定停止选中的 ${targets.length} 个实例吗？将停止其定时/监听运行时并从运行时移除。`,
-      confirmText: '停止',
+    const ok = await dialogConfirm(tr("批量停止实例"), {
+      detail: tr('确定停止选中的 {count} 个实例吗？将停止其定时/监听运行时并从运行时移除。', { count: targets.length }),
+      confirmText: tr("停止"),
       danger: true,
     })
     if (!ok) return
@@ -371,7 +372,7 @@ export function InstanceListView() {
         const res = await fetch('/dsh-workflow/instances/action', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ instanceId: row.id, action: 'cancel', payload: { reason: '批量停止' } }),
+          body: JSON.stringify({ instanceId: row.id, action: 'cancel', payload: { reason: tr("批量停止") } }),
         })
         const data = (await res.json().catch(() => ({}))) as { error?: string }
         if (!res.ok) throw new Error(instanceHttpError(res.status, data.error))
@@ -379,7 +380,7 @@ export function InstanceListView() {
         failures.push(`${row.name}: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
-    if (failures.length > 0) setError(`部分停止失败：${failures.join('；')}`)
+    if (failures.length > 0) setError(tr('部分停止失败：{failures}', { failures: failures.join(tr('；')) }))
     selection.exit()
     setBatchBusy(false)
     await load()
@@ -390,9 +391,9 @@ export function InstanceListView() {
       (row) => selection.selected.has(row.id) && row.status !== 'running' && row.status !== 'waiting',
     )
     if (targets.length === 0) return
-    const ok = await dialogConfirm('批量删除实例', {
-      detail: `确定删除选中的 ${targets.length} 个实例吗？删除后不可恢复（不影响流程定义）。`,
-      confirmText: '删除',
+    const ok = await dialogConfirm(tr("批量删除实例"), {
+      detail: tr('确定删除选中的 {count} 个实例吗？删除后不可恢复（不影响流程定义）。', { count: targets.length }),
+      confirmText: tr("删除"),
       danger: true,
     })
     if (!ok) return
@@ -418,7 +419,7 @@ export function InstanceListView() {
         failures.push(`${row.name}: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
-    if (failures.length > 0) setError(`部分删除失败：${failures.join('；')}`)
+    if (failures.length > 0) setError(tr('部分删除失败：{failures}', { failures: failures.join(tr('；')) }))
     selection.exit()
     setBatchBusy(false)
     await load()
@@ -440,47 +441,46 @@ export function InstanceListView() {
             openInstance(row.id)
           })}
         >
-          进入画布
-        </button>
+          {tr("进入画布")}</button>
         <button
           className="wf-btn wf-btn--run"
           disabled={busyId === row.id || !runnable}
           title={
             row.status === 'running'
-              ? '实例正在运行'
+              ? tr("实例正在运行")
               : row.status === 'waiting'
-                ? '实例正在等待人工处理，暂不能直接运行'
+                ? tr("实例正在等待人工处理，暂不能直接运行")
                 : row.status === 'idle'
-                  ? '开始运行该实例'
-                  : '重新运行该实例（保留已输入的数据）'
+                  ? tr("开始运行该实例")
+                  : tr("重新运行该实例（保留已输入的数据）")
           }
           onClick={act(() => runRowAction(row.id, 'run'))}
         >
-          {busyId === row.id && rowBusyAction === 'run' ? '运行中…' : '运行'}
+          {busyId === row.id && rowBusyAction === 'run' ? tr("运行中…") : tr("运行")}
         </button>
         {active ? (
           <button
             className="wf-btn wf-btn--danger"
             disabled={busyId === row.id}
-            title={row.status === 'running' ? '停止该实例（停止定时/监听运行时）' : '取消等待人工处理的实例'}
+            title={row.status === 'running' ? tr("停止该实例（停止定时/监听运行时）") : tr("取消等待人工处理的实例")}
             onClick={act(() => runRowAction(row.id, 'cancel'))}
           >
             {busyId === row.id && rowBusyAction === 'cancel'
               ? row.status === 'running'
-                ? '停止中…'
-                : '取消中…'
+                ? tr("停止中…")
+                : tr("取消中…")
               : row.status === 'running'
-                ? '停止'
-                : '取消'}
+                ? tr("停止")
+                : tr("取消")}
           </button>
         ) : (
           <button
             className="wf-btn wf-btn--danger"
             disabled={busyId === row.id}
-            title="永久删除该实例（不影响流程定义）"
+            title={tr("永久删除该实例（不影响流程定义）")}
             onClick={act(() => runRowAction(row.id, 'delete'))}
           >
-            {busyId === row.id && rowBusyAction === 'delete' ? '删除中…' : '删除'}
+            {busyId === row.id && rowBusyAction === 'delete' ? tr("删除中…") : tr("删除")}
           </button>
         )}
       </>
@@ -491,10 +491,10 @@ export function InstanceListView() {
     if (row === null) {
       return (
         <div className="wf-workbench">
-          <div className="wf-workbench__eyebrow">INSTANCE · 实例</div>
+          <div className="wf-workbench__eyebrow">{tr("INSTANCE · 实例")}</div>
           <div className="wf-workbench__empty">
-            <p className="wf-workbench__empty-title">选择一个实例</p>
-            <p>点击左侧列表项打开预览，按 ↑ / ↓ 可切换选中项。</p>
+            <p className="wf-workbench__empty-title">{tr("选择一个实例")}</p>
+            <p>{tr("点击左侧列表项打开预览，按 ↑ / ↓ 可切换选中项。")}</p>
           </div>
         </div>
       )
@@ -502,13 +502,13 @@ export function InstanceListView() {
     return (
       <div className="wf-workbench">
         <div className="wf-workbench__head">
-          <div className="wf-workbench__eyebrow">INSTANCE · 实例</div>
+          <div className="wf-workbench__eyebrow">{tr("INSTANCE · 实例")}</div>
           {!mobile && (
             <button
               className="wf-btn wf-btn--icon wf-btn--ghost wf-workbench__close"
               onClick={closePreview}
-              aria-label="关闭预览"
-              title="关闭预览"
+              aria-label={tr("关闭预览")}
+              title={tr("关闭预览")}
             >
               <IconDismiss size={16} />
             </button>
@@ -524,22 +524,22 @@ export function InstanceListView() {
         </div>
         <p className="wf-workbench__desc">
           {row.currentNodeLabels.length > 0
-            ? `当前节点：${row.currentNodeLabels.join('、')}`
-            : '实例已就绪或已结束，无正在执行的节点。'}
+            ? tr('当前节点：{nodes}', { nodes: row.currentNodeLabels.join('、') })
+            : tr("实例已就绪或已结束，无正在执行的节点。")}
         </p>
         <dl className="wf-workbench__meta">
           <div className="wf-workbench__kv">
-            <dt>流程定义</dt>
+            <dt>{tr("流程定义")}</dt>
             <dd>{row.workflowName}</dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>状态</dt>
+            <dt>{tr("状态")}</dt>
             <dd>
               <span className={`wf-status wf-status--${row.status}`}>{INSTANCE_STATUS_LABEL[row.status]}</span>
             </dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>来源</dt>
+            <dt>{tr("来源")}</dt>
             <dd>
               {INSTANCE_TRIGGER_LABEL[row.trigger]}
               {row.sourceRef?.scheduleId ? ` · ${row.sourceRef.scheduleId}` : ''}
@@ -547,11 +547,11 @@ export function InstanceListView() {
             </dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>创建时间</dt>
+            <dt>{tr("创建时间")}</dt>
             <dd>{formatTime(row.createdAt)}</dd>
           </div>
           <div className="wf-workbench__kv">
-            <dt>更新时间</dt>
+            <dt>{tr("更新时间")}</dt>
             <dd>{formatTime(row.updatedAt)}</dd>
           </div>
           <div className="wf-workbench__kv wf-workbench__kv--wide">
@@ -581,22 +581,19 @@ export function InstanceListView() {
     <div className="wf-apppage">
       <div className="wf-apppage__head">
         <div>
-          <h1 className="wf-apppage__title">实例</h1>
-          <div className="wf-apppage__sub">同一流程定义可创建多条实例；创建后需在实例画布中手动点击「运行」才开始执行</div>
+          <h1 className="wf-apppage__title">{tr("实例")}</h1>
+          <div className="wf-apppage__sub">{tr("同一流程定义可创建多条实例；创建后需在实例画布中手动点击「运行」才开始执行")}</div>
         </div>
         <div className="wf-apppage__actions">
-          <button className="wf-btn" onClick={() => void load()} disabled={loading} title="刷新">
-            刷新
-          </button>
+          <button className="wf-btn" onClick={() => void load()} disabled={loading} title={tr("刷新")}>
+            {tr("刷新")}</button>
           {!selection.selecting && (
             <button className="wf-btn" onClick={selection.enter} disabled={rows.length === 0}>
-              选择
-            </button>
+              {tr("选择")}</button>
           )}
           <button className="wf-btn wf-btn--primary" onClick={() => setShowLaunch(true)}>
             <CreateInstanceIcon />
-            创建实例
-          </button>
+            {tr("创建实例")}</button>
         </div>
       </div>
 
@@ -609,24 +606,24 @@ export function InstanceListView() {
             <div className="wf-instfilters">
               <input
                 className="wf-input"
-                placeholder="搜索实例名称 / 流程定义 / 当前节点"
+                placeholder={tr("搜索实例名称 / 流程定义 / 当前节点")}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              <select className="wf-select" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="状态过滤">
-                <option value="">全部状态</option>
-                <option value="idle">未运行</option>
-                <option value="running">运行中</option>
-                <option value="waiting">等待中</option>
-                <option value="succeeded">运行成功</option>
-                <option value="failed">失败</option>
-                <option value="cancelled">已取消</option>
+              <select className="wf-select" value={status} onChange={(e) => setStatus(e.target.value)} aria-label={tr("状态过滤")}>
+                <option value="">{tr("全部状态")}</option>
+                <option value="idle">{tr("未运行")}</option>
+                <option value="running">{tr("运行中")}</option>
+                <option value="waiting">{tr("等待中")}</option>
+                <option value="succeeded">{tr("运行成功")}</option>
+                <option value="failed">{tr("失败")}</option>
+                <option value="cancelled">{tr("已取消")}</option>
               </select>
-              <select className="wf-select" value={trigger} onChange={(e) => setTrigger(e.target.value)} aria-label="触发来源过滤">
-                <option value="">全部来源</option>
-                <option value="manual">手动</option>
-                <option value="schedule">定时</option>
-                <option value="listen">监听</option>
+              <select className="wf-select" value={trigger} onChange={(e) => setTrigger(e.target.value)} aria-label={tr("触发来源过滤")}>
+                <option value="">{tr("全部来源")}</option>
+                <option value="manual">{tr("手动")}</option>
+                <option value="schedule">{tr("定时")}</option>
+                <option value="listen">{tr("监听")}</option>
                 <option value="webhook">Webhook</option>
               </select>
               <div className="wf-date-range">
@@ -635,15 +632,15 @@ export function InstanceListView() {
                   className="wf-input wf-input--date"
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
-                  aria-label="开始日期"
+                  aria-label={tr("开始日期")}
                 />
-                <span className="wf-muted">至</span>
+                <span className="wf-muted">{tr("至")}</span>
                 <input
                   type="date"
                   className="wf-input wf-input--date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  aria-label="结束日期"
+                  aria-label={tr("结束日期")}
                 />
               </div>
             </div>
@@ -666,24 +663,21 @@ export function InstanceListView() {
                   disabled={batchBusy || !rows.some((row) => selection.selected.has(row.id) && row.status !== 'running' && row.status !== 'waiting')}
                   onClick={() => void batchRun()}
                 >
-                  批量运行
-                </button>
+                  {tr("批量运行")}</button>
                 <button
                   type="button"
                   className="wf-btn wf-btn--xs"
                   disabled={batchBusy || !rows.some((row) => selection.selected.has(row.id) && (row.status === 'running' || row.status === 'waiting'))}
                   onClick={() => void batchCancel()}
                 >
-                  批量停止
-                </button>
+                  {tr("批量停止")}</button>
                 <button
                   type="button"
                   className="wf-btn wf-btn--xs wf-btn--danger"
                   disabled={batchBusy || !rows.some((row) => selection.selected.has(row.id) && row.status !== 'running' && row.status !== 'waiting')}
                   onClick={() => void batchDelete()}
                 >
-                  批量删除
-                </button>
+                  {tr("批量删除")}</button>
               </ListBatchBar>
             )}
 
@@ -691,15 +685,14 @@ export function InstanceListView() {
 
             <div className="wf-instlist">
               {loading ? (
-                <div className="wf-appempty">加载中…</div>
+                <div className="wf-appempty">{tr("加载中…")}</div>
               ) : rows.length === 0 ? (
                 <div className="wf-appempty">
-                  <div>还没有实例</div>
-                  <div className="wf-appempty__hint">点击「创建实例」或在工作流设计器中创建第一条实例</div>
+                  <div>{tr("还没有实例")}</div>
+                  <div className="wf-appempty__hint">{tr("点击「创建实例」或在工作流设计器中创建第一条实例")}</div>
                   <button className="wf-btn wf-btn--primary" onClick={() => setShowLaunch(true)}>
                     <CreateInstanceIcon />
-                    创建实例
-                  </button>
+                    {tr("创建实例")}</button>
                 </div>
               ) : (
                 <>
@@ -737,7 +730,7 @@ export function InstanceListView() {
                             checked={selection.selected.has(row.id)}
                             onClick={(e) => e.stopPropagation()}
                             onChange={() => selection.toggle(row.id)}
-                            aria-label={`选择 ${row.name}`}
+                            aria-label={tr('选择 {name}', { name: row.name })}
                           />
                         )}
                         <span className="wf-instrow__title-group">
@@ -759,7 +752,7 @@ export function InstanceListView() {
                       </div>
                       {row.currentNodeLabels.length > 0 && (
                         <div className="wf-instrow__desc" title={row.currentNodeLabels.join('、')}>
-                          当前节点：{row.currentNodeLabels.join('、')}
+                          {tr("当前节点：")}{row.currentNodeLabels.join('、')}
                         </div>
                       )}
                       <div
@@ -795,11 +788,10 @@ export function InstanceListView() {
         }
       />
 
-      <div className="wf-mobile-dock" role="toolbar" aria-label="实例操作">
+      <div className="wf-mobile-dock" role="toolbar" aria-label={tr("实例操作")}>
         <button className="wf-mobile-dock__btn wf-mobile-dock__btn--primary" onClick={() => setShowLaunch(true)}>
           <CreateInstanceIcon />
-          创建实例
-        </button>
+          {tr("创建实例")}</button>
       </div>
 
       {sheetOpen && selectedRow !== null && (
@@ -810,10 +802,10 @@ export function InstanceListView() {
             if (e.target === e.currentTarget) closeSheet()
           }}
         >
-          <div className="wf-sheet" role="dialog" aria-label="实例详情">
+          <div className="wf-sheet" role="dialog" aria-label={tr("实例详情")}>
             <div className="wf-sheet__handle" />
             <div className="wf-sheet__head">
-              <button className="wf-btn wf-btn--icon wf-btn--ghost" onClick={closeSheet} aria-label="关闭">
+              <button className="wf-btn wf-btn--icon wf-btn--ghost" onClick={closeSheet} aria-label={tr("关闭")}>
                 <IconDismiss size={16} />
               </button>
             </div>

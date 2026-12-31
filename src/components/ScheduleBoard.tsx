@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Scheduled tasks — tasks first, their runs underneath.
  *
@@ -98,9 +99,9 @@ function when(iso: string | undefined): string {
   if (Number.isNaN(date.getTime())) return '—'
   const diff = date.getTime() - Date.now()
   const label = absolute(iso)
-  if (Math.abs(diff) < 60_000) return '刚刚'
-  if (diff > 0 && diff < 6 * 60 * 60 * 1000) return `${label}（${Math.round(diff / 60_000)} 分钟后）`
-  if (diff < 0 && diff > -6 * 60 * 60 * 1000) return `${label}（${Math.round(-diff / 60_000)} 分钟前）`
+  if (Math.abs(diff) < 60_000) return tr("刚刚")
+  if (diff > 0 && diff < 6 * 60 * 60 * 1000) return tr('{label}（{n} 分钟后）', { label, n: Math.round(diff / 60_000) })
+  if (diff < 0 && diff > -6 * 60 * 60 * 1000) return tr('{label}（{n} 分钟前）', { label, n: Math.round(-diff / 60_000) })
   return label
 }
 
@@ -295,7 +296,7 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
     <div
       className={embedded ? 'wf-schedule-board wf-schedule-board--embedded' : 'wf-schedule-board'}
       role={embedded ? undefined : 'dialog'}
-      aria-label="定时 / 监听"
+      aria-label={tr("定时 / 监听")}
     >
       <div className="wf-board__head">
         <div className="wf-board__title">
@@ -303,18 +304,16 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
             className={`wf-task__tab${view === 'tasks' ? ' wf-task__tab--active' : ''}`}
             onClick={() => setView('tasks')}
           >
-            定时
-          </button>
+            {tr("定时")}</button>
           <button
             className={`wf-task__tab${view === 'listeners' ? ' wf-task__tab--active' : ''}`}
             onClick={() => setView('listeners')}
           >
-            监听
-          </button>
+            {tr("监听")}</button>
         </div>
         <div className="wf-board__headActions">
           {!embedded && onClose !== undefined && (
-            <button className="wf-schedule-board__close" onClick={onClose} aria-label="关闭">
+            <button className="wf-schedule-board__close" onClick={onClose} aria-label={tr("关闭")}>
               ✕
             </button>
           )}
@@ -327,9 +326,8 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
         <>
           <div className="wf-board__tabs">
             <span className="wf-task__meta" style={{ flex: 1, paddingLeft: 6 }}>
-              {listeners.filter((row) => row.status === 'running').length} 个运行中 · 共 {listeners.length} 个
-            </span>
-            <button className="wf-board__refresh" onClick={() => void refresh()} disabled={busy} title="刷新">
+              {listeners.filter((row) => row.status === 'running').length} {tr("个运行中 · 共")} {listeners.length} {tr("个")}</span>
+            <button className="wf-board__refresh" onClick={() => void refresh()} disabled={busy} title={tr("刷新")}>
               ↻
             </button>
           </div>
@@ -339,8 +337,7 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
           <div className="wf-board__body">
             {listeners.length === 0 && (
               <div className="wf-schedule-board__empty">
-                还没有监听。在画布上添加「监听」节点、写好脚本并保存工作流，然后在节点属性里点「开启监听」。
-              </div>
+                {tr("还没有监听。在画布上添加「监听」节点、写好脚本并保存工作流，然后在节点属性里点「开启监听」。")}</div>
             )}
             {listeners.map((row) => {
               const key = `${row.workflowId}::${row.nodeId}`
@@ -352,12 +349,12 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
                     <span className={`wf-listener__dot wf-listener__dot--${row.status}`} aria-hidden="true" />
                     <span className="wf-task__name">{row.label}</span>
                     <span className={`wf-task__badge wf-task__badge--${row.status === 'running' ? 'active' : 'ended'}`}>
-                      {row.status === 'running' ? `运行中${row.pid ? ` · ${row.pid}` : ''}` : row.status === 'error' ? '异常' : '已停止'}
+                      {row.status === 'running' ? tr('运行中{pid}', { pid: row.pid ? ` · ${row.pid}` : '' }) : row.status === 'error' ? tr("异常") : tr("已停止")}
                     </span>
                     <span className="wf-task__meta">
-                      触发 {row.fireCount} · 排队 {row.queued} · 丢弃 {row.droppedCount}
+                      {tr("触发")} {row.fireCount} {tr("· 排队")} {row.queued} {tr("· 丢弃")} {row.droppedCount}
                       <span className="wf-task__sep"> · </span>
-                      上次 {when(row.lastEventAt)}
+                      {tr("上次")} {when(row.lastEventAt)}
                     </span>
                     {row.readyLine ? <span className="wf-task__meta wf-task__cron">{row.readyLine}</span> : null}
                     {row.status === 'error' && row.lastError ? (
@@ -368,74 +365,68 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
                   <div className="wf-task__actions">
                     {row.status === 'running' ? (
                       <button className="wf-btn" onClick={() => void listenerAction('stop', row)} disabled={busy}>
-                        停止
-                      </button>
+                        {tr("停止")}</button>
                     ) : (
                       <button className="wf-btn wf-btn--primary" onClick={() => void listenerAction('start', row)} disabled={busy}>
-                        启动
-                      </button>
+                        {tr("启动")}</button>
                     )}
                     <button className="wf-btn" onClick={() => void listenerAction('restart', row)} disabled={busy}>
-                      重启
-                    </button>
+                      {tr("重启")}</button>
                     <button className="wf-btn" onClick={() => void loadListenerLogs(row)}>
-                      {open ? '收起详情' : '详情'}
+                      {open ? tr("收起详情") : tr("详情")}
                     </button>
                     <button
                       className="wf-btn wf-btn--danger"
                       onClick={() => void deleteListenerRow(row)}
                       disabled={busy}
-                      title="停止并从看板移除这条监听（工作流里的节点保留）"
+                      title={tr("停止并从看板移除这条监听（工作流里的节点保留）")}
                     >
-                      删除
-                    </button>
+                      {tr("删除")}</button>
                   </div>
 
                   {open && (
                     <div className="wf-task__runs">
                       {logs === undefined ? (
-                        <div className="wf-task__noRuns">加载中…</div>
+                        <div className="wf-task__noRuns">{tr("加载中…")}</div>
                       ) : (
                         <>
                           <div className="wf-runHead">
                             <span>
-                              运行记录（{(listenerRuns[key] ?? []).length}）· 点一行查看节点结果 / 在画布回放
-                            </span>
+                              {tr("运行记录（")}{(listenerRuns[key] ?? []).length}{tr("）· 点一行查看节点结果 / 在画布回放")}</span>
                             <button
                               className="wf-btn wf-btn--danger"
                               onClick={() => void clearRuns(row)}
                               disabled={busy || (listenerRuns[key] ?? []).length === 0}
-                              title="删除这条监听的全部运行记录（只删记录，不删工作流）"
+                              title={tr("删除这条监听的全部运行记录（只删记录，不删工作流）")}
                             >
-                              清空记录
-                            </button>
+                              {tr("清空记录")}</button>
                           </div>
                           {(listenerRuns[key] ?? []).length === 0 && (
-                            <div className="wf-task__noRuns">还没有运行记录。</div>
+                            <div className="wf-task__noRuns">{tr("还没有运行记录。")}</div>
                           )}
                           {(listenerRuns[key] ?? []).map((run) => (
                             <button
                               key={run.runId}
                               className="wf-runRow"
                               onClick={() => void openRun(run.runId)}
-                              title="查看这次运行的节点结果"
+                              title={tr("查看这次运行的节点结果")}
                             >
                               <span className={`wf-runRow__status wf-runRow__status--${run.status}`}>
                                 {run.status === 'ok' ? '✓' : '✕'}
                               </span>
                               <span className="wf-runRow__when">{when(run.startedAt)}</span>
-                              <span className="wf-runRow__trigger">监听</span>
+                              <span className="wf-runRow__trigger">{tr("监听")}</span>
                               <span className="wf-runRow__nodes">
-                                {run.nodeCount} 节点{run.failed > 0 ? ` · ${run.failed} 失败` : ''}
+                                {run.nodeCount} {tr("节点")}{run.failed > 0 ? tr(' · {n} 失败', { n: run.failed }) : ''}
                               </span>
                               <span className="wf-runRow__ms">{seconds(run.durationMs)}</span>
                             </button>
                           ))}
-                          <div className="wf-task__noRuns">最近事件（{logs.events.length}）</div>
+                          <div className="wf-task__noRuns">{tr("最近事件（")}{logs.events.length}）</div>
                           {logs.events.slice(-5).map((event, index) => (
                             <pre key={`ev-${index}`} className="wf-run__box">{event}</pre>
                           ))}
-                          <div className="wf-task__noRuns">stderr（最近 {Math.min(logs.logs.length, 20)} 行）</div>
+                          <div className="wf-task__noRuns">{tr("stderr（最近")} {Math.min(logs.logs.length, 20)} {tr("行）")}</div>
                           {logs.logs.slice(-20).map((line, index) => (
                             <pre key={`log-${index}`} className="wf-run__box">{line}</pre>
                           ))}
@@ -452,9 +443,8 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
         <>
           <div className="wf-board__tabs">
             <span className="wf-task__meta" style={{ flex: 1, paddingLeft: 6 }}>
-              {schedules.filter((schedule) => schedule.status === 'active').length} 个已开启 · 共 {schedules.length} 个
-            </span>
-            <button className="wf-board__refresh" onClick={() => void refresh()} disabled={busy} title="刷新">
+              {schedules.filter((schedule) => schedule.status === 'active').length} {tr("个已开启 · 共")} {schedules.length} {tr("个")}</span>
+            <button className="wf-board__refresh" onClick={() => void refresh()} disabled={busy} title={tr("刷新")}>
               ↻
             </button>
           </div>
@@ -464,8 +454,7 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
           <div className="wf-board__body">
             {visible.length === 0 && (
               <div className="wf-schedule-board__empty">
-                还没有定时任务。在画布上添加「定时」节点、填好 Cron，再点「保存定时」。
-              </div>
+                {tr("还没有定时任务。在画布上添加「定时」节点、填好 Cron，再点「保存定时」。")}</div>
             )}
             {visible.map((schedule) => {
               const ownRuns = runsBySchedule.get(schedule.id) ?? []
@@ -478,22 +467,22 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
                     <span className="wf-task__name">{schedule.name}</span>
                     <code className="wf-task__cron">{schedule.cron}</code>
                     <span className={`wf-task__badge wf-task__badge--${schedule.status}`}>
-                      {schedule.status === 'active' ? '已开启' : '已结束'}
+                      {schedule.status === 'active' ? tr("已开启") : tr("已结束")}
                     </span>
                     <span className="wf-task__meta">
                       {schedule.overdue === true ? (
-                        <span className="wf-task__overdue">待补跑 · 原定 {absolute(schedule.nextFire)}</span>
+                        <span className="wf-task__overdue">{tr("待补跑 · 原定")} {absolute(schedule.nextFire)}</span>
                       ) : (
-                        <>下次 {when(schedule.nextFire)}</>
+                        <>{tr("下次")} {when(schedule.nextFire)}</>
                       )}
                       <span className="wf-task__sep"> · </span>
-                      上次 {when(latest?.startedAt ?? schedule.lastFired)}
+                      {tr("上次")} {when(latest?.startedAt ?? schedule.lastFired)}
                     </span>
                     {running ? (
-                      <span className="wf-task__status wf-task__status--running">● 运行中…</span>
+                      <span className="wf-task__status wf-task__status--running">{tr("● 运行中…")}</span>
                     ) : latest !== undefined ? (
                       <span className={`wf-task__status wf-task__status--${latest.status}`}>
-                        {latest.status === 'ok' ? '✓ 成功' : `✕ ${latest.failed} 个节点失败`}
+                        {latest.status === 'ok' ? tr("✓ 成功") : tr('✕ {n} 个节点失败', { n: latest.failed })}
                       </span>
                     ) : null}
                   </div>
@@ -503,23 +492,22 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
                       className="wf-btn"
                       onClick={() => void runTask(schedule)}
                       disabled={busy || running}
-                      title={running ? '正在创建实例…' : '按已保存的快照创建实例（创建后需在实例画布手动运行）'}
+                      title={running ? tr("正在创建实例…") : tr("按已保存的快照创建实例（创建后需在实例画布手动运行）")}
                       aria-busy={running}
                     >
-                      {running ? '创建中…' : '创建实例'}
+                      {running ? tr("创建中…") : tr("创建实例")}
                     </button>
                     <button className="wf-btn" onClick={() => setExpanded(open ? null : schedule.id)} aria-expanded={open}>
-                      {open ? '收起详情' : '详情'}
+                      {open ? tr("收起详情") : tr("详情")}
                     </button>
                     {schedule.status === 'active' ? (
                       <button
                         className="wf-btn wf-btn--danger"
                         onClick={() => void taskAction('clear', schedule.id)}
                         disabled={busy || running}
-                        title="停止定时，但保留任务和运行记录"
+                        title={tr("停止定时，但保留任务和运行记录")}
                       >
-                        取消定时
-                      </button>
+                        {tr("取消定时")}</button>
                     ) : (
                       <>
                         <button
@@ -527,37 +515,35 @@ export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => v
                           onClick={() => void taskAction('resume', schedule.id)}
                           disabled={busy || running}
                         >
-                          恢复定时
-                        </button>
+                          {tr("恢复定时")}</button>
                         <button
                           className="wf-btn wf-btn--danger"
                           onClick={() => void taskAction('delete', schedule.id)}
                           disabled={busy || running}
-                          title="彻底删除任务记录（运行历史仍保留在运行记录里）"
+                          title={tr("彻底删除任务记录（运行历史仍保留在运行记录里）")}
                         >
-                          删除
-                        </button>
+                          {tr("删除")}</button>
                       </>
                     )}
                   </div>
 
                   {open && (
                     <div className="wf-task__runs">
-                      {ownRuns.length === 0 && <div className="wf-task__noRuns">还没有运行记录。</div>}
+                      {ownRuns.length === 0 && <div className="wf-task__noRuns">{tr("还没有运行记录。")}</div>}
                       {ownRuns.map((run) => (
                         <button
                           key={run.runId}
                           className="wf-runRow"
                           onClick={() => void openRun(run.runId)}
-                          title="查看这次运行的节点结果"
+                          title={tr("查看这次运行的节点结果")}
                         >
                           <span className={`wf-runRow__status wf-runRow__status--${run.status}`}>
                             {run.status === 'ok' ? '✓' : '✕'}
                           </span>
                           <span className="wf-runRow__when">{when(run.startedAt)}</span>
-                          <span className="wf-runRow__trigger">{run.trigger === 'cron' ? '定时' : run.trigger === 'listen' ? '监听' : '手动'}</span>
+                          <span className="wf-runRow__trigger">{run.trigger === 'cron' ? tr("定时") : run.trigger === 'listen' ? tr("监听") : tr("手动")}</span>
                           <span className="wf-runRow__nodes">
-                            {run.nodeCount} 节点{run.failed > 0 ? ` · ${run.failed} 失败` : ''}
+                            {run.nodeCount} {tr("节点")}{run.failed > 0 ? tr(' · {n} 失败', { n: run.failed }) : ''}
                           </span>
                           <span className="wf-runRow__ms">{seconds(run.durationMs)}</span>
                         </button>
@@ -590,17 +576,16 @@ function RunDetailView({
     <div className="wf-run-detail">
       <div className="wf-run-detail__head">
         <button className="wf-btn" onClick={onBack}>
-          ← 返回
-        </button>
+          {tr("← 返回")}</button>
         <div className="wf-run-detail__titleBlock">
           <div className="wf-run-detail__title">
             {run.workflowName}
             <span className={`wf-run-detail__badge wf-run-detail__badge--${run.status}`}>
-              {ok ? '成功' : '有失败节点'}
+              {ok ? tr("成功") : tr("有失败节点")}
             </span>
           </div>
           <div className="wf-run-detail__meta">
-            {when(run.startedAt)} · {run.trigger === 'cron' ? '定时' : '手动触发'} · {seconds(run.durationMs)}
+            {when(run.startedAt)} · {run.trigger === 'cron' ? tr("定时") : tr("手动触发")} · {seconds(run.durationMs)}
           </div>
         </div>
         {run.instanceId !== undefined && (
@@ -608,23 +593,21 @@ function RunDetailView({
             className="wf-btn"
             onClick={() => useAppStore.getState().openInstance(run.instanceId ?? null)}
           >
-            打开实例
-          </button>
+            {tr("打开实例")}</button>
         )}
         <button className="wf-btn wf-btn--primary" onClick={onReplay} disabled={run.doc === null}>
-          在画布回放
-        </button>
+          {tr("在画布回放")}</button>
       </div>
 
       <div className="wf-run-detail__body">
         <table className="wf-run-table">
           <thead>
             <tr>
-              <th>节点</th>
-              <th>类型</th>
-              <th>状态</th>
-              <th>耗时</th>
-              <th>输出 / 错误</th>
+              <th>{tr("节点")}</th>
+              <th>{tr("类型")}</th>
+              <th>{tr("状态")}</th>
+              <th>{tr("耗时")}</th>
+              <th>{tr("输出 / 错误")}</th>
             </tr>
           </thead>
           <tbody>
@@ -637,10 +620,10 @@ function RunDetailView({
                   <td className="wf-run-table__kind">{node.kind}</td>
                   <td>
                     <span className={`wf-run-table__status wf-run-table__status--${node.status}`}>
-                      {node.status === 'ok' ? '成功' : node.status === 'error' ? '失败' : '跳过'}
+                      {node.status === 'ok' ? tr("成功") : node.status === 'error' ? tr("失败") : tr("跳过")}
                     </span>
                     {node.attempts !== undefined && node.attempts.length > 0 && (
-                      <span className="wf-run-table__retries">重试 {node.attempts.length} 次</span>
+                      <span className="wf-run-table__retries">{tr("重试")} {node.attempts.length} {tr("次")}</span>
                     )}
                   </td>
                   <td className="wf-run-table__ms">{seconds(node.ms)}</td>
@@ -667,7 +650,7 @@ function RunDetailView({
                             key={attempt.attempt}
                             className={`wf-run-table__attempt wf-run-table__attempt--${attempt.status}`}
                           >
-                            第 {attempt.attempt} 次 · {attempt.status === 'ok' ? '成功' : '失败'} · {seconds(attempt.ms)}
+                            {tr("第")} {attempt.attempt} {tr("次 ·")} {attempt.status === 'ok' ? tr("成功") : tr("失败")} · {seconds(attempt.ms)}
                             {attempt.error !== undefined && attempt.error !== ''
                               ? ` · ${attempt.error.length > 140 ? `${attempt.error.slice(0, 140)}…` : attempt.error}`
                               : ''}
@@ -683,8 +666,8 @@ function RunDetailView({
         </table>
 
         <div className="wf-run-detail__output">
-          <div className="wf-run-detail__outputTitle">最终输出</div>
-          <pre className="wf-run-detail__pre">{nodeOutputText(run.output) || '（这次运行没有返回值）'}</pre>
+          <div className="wf-run-detail__outputTitle">{tr("最终输出")}</div>
+          <pre className="wf-run-detail__pre">{nodeOutputText(run.output) || tr("（这次运行没有返回值）")}</pre>
         </div>
       </div>
     </div>

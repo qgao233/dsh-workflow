@@ -7787,7 +7787,46 @@
 /* dropdown popovers must sit above dialogs and modal backdrops (z 9500) */
 .wf-panel,
 .wf-shell {
+  --wf-z-help: 10000;
   --wf-z-dropdown: 10050;
+}
+/* help window: second layer from the top, directly below dropdown popovers */
+.wf-helpdoc {
+  z-index: var(--wf-z-help);
+}
+.wf-helpdoc__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.wf-helpdoc__tool {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--wf-radius-sm);
+  background: transparent;
+  color: var(--wf-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--wf-dur-fast) var(--wf-ease), color var(--wf-dur-fast) var(--wf-ease);
+}
+.wf-helpdoc__tool:hover {
+  background: var(--wf-surface-hover);
+  color: var(--wf-text);
+}
+.wf-helpdoc__tool--active {
+  color: var(--wf-accent);
+  background: var(--wf-accent-soft);
+}
+.wf-helpdoc--wide .wf-helpdoc__body {
+  max-width: none;
+  width: 100%;
+  margin: 0;
 }
 
 /* automation / runs list-page controls and workbench sections */
@@ -7990,5 +8029,72 @@
   flex-wrap: wrap;
   gap: 4px;
   margin-left: auto;
+}
+
+/* segmented tabs must hug their buttons instead of inheriting filter flex-grow */
+.wf-instfilters > .wf-seg,
+.wf-md__main .wf-instfilters > .wf-seg {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+}
+
+/* custom graph controls: stroke icons for fit view / fullscreen */
+.wf-canvas .react-flow__controls-button.wf-controls-btn svg {
+  fill: none !important;
+  stroke: currentColor;
+}
+.wf-main:fullscreen,
+.wf-main:-webkit-full-screen {
+  background: var(--wf-bg);
+}
+.wf-canvas:fullscreen,
+.wf-canvas:-webkit-full-screen {
+  background: var(--wf-bg);
+}
+
+/* node card fullscreen overlay: fills the canvas area (.wf-main / .wf-instancemain) */
+.wf-node-fullscreen {
+  position: absolute;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  background: var(--wf-panel);
+  overflow: hidden;
+}
+.wf-node.wf-node--fullscreen {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  max-height: none;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 16px 18px;
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 10px;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  transform: none !important;
+  overflow: hidden;
+}
+.wf-node--fullscreen .wf-node__header {
+  flex-shrink: 0;
+  padding-right: 0 !important;
+}
+.wf-node--fullscreen .wf-node__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-right: 6px;
+  padding-bottom: 12px;
+}
+.wf-node--fullscreen .wf-node__fields {
+  width: 100%;
 }
 

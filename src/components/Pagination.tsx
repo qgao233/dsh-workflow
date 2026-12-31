@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /** Shared pagination bar used by every menu list page. */
 export const DEFAULT_PAGE_SIZE = 10
 export const PAGE_SIZE_OPTIONS = [10, 20, 50]
@@ -32,19 +33,17 @@ export function Pagination({
   return (
     <div className="wf-pagination">
       <span className="wf-pagination__info">
-        共 {total} 条 · 第 {current} / {totalPages} 页
-      </span>
+        {tr("共")} {total} {tr("条 · 第")} {current} / {totalPages} {tr("页")}</span>
       <div className="wf-pagination__controls">
         <select
           className="wf-select wf-pagination__size"
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
-          aria-label="每页条数"
+          aria-label={tr("每页条数")}
         >
           {PAGE_SIZE_OPTIONS.map((size) => (
             <option key={size} value={size}>
-              {size} 条/页
-            </option>
+              {size} {tr("条/页")}</option>
           ))}
         </select>
         <button
@@ -53,8 +52,7 @@ export function Pagination({
           disabled={current <= 1}
           onClick={() => onPageChange(current - 1)}
         >
-          上一页
-        </button>
+          {tr("上一页")}</button>
         {pages.map((p, index) =>
           p < 0 ? (
             <span key={`gap-${index}`} className="wf-pagination__gap">
@@ -77,8 +75,7 @@ export function Pagination({
           disabled={current >= totalPages}
           onClick={() => onPageChange(current + 1)}
         >
-          下一页
-        </button>
+          {tr("下一页")}</button>
       </div>
     </div>
   )

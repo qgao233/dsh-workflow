@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Toolbar — add nodes, run/export the workflow.
  *
@@ -105,7 +106,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
     const nodes = store.nodes
     const edges = store.edges
     if (nodes.length === 0) {
-      await dialogAlert('工作流为空', { detail: '当前画布中没有可执行的节点。' })
+      await dialogAlert(tr("工作流为空"), { detail: tr("当前画布中没有可执行的节点。") })
       return
     }
     // Agent nodes need a Workspace: that is what decides which runner session
@@ -114,8 +115,8 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
     if (nodes.some((n) => n.data.kind === 'agent')) {
       const selected = await useWorkspaceStore.getState().ensureSelected()
       if (selected === null) {
-        await dialogAlert('没有可用的工作区', {
-          detail: '请先在侧边栏添加一个工作区，再试运行 Agent 节点。',
+        await dialogAlert(tr("没有可用的工作区"), {
+          detail: tr("请先在侧边栏添加一个工作区，再试运行子智能体节点。"),
         })
         return
       }
@@ -161,7 +162,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       ctxVisited.add(id)
       ran = true
       budget += 1
-      if (budget > 100_000) throw new Error('超过运行步数上限（可能死循环）')
+      if (budget > 100_000) throw new Error(tr("超过运行步数上限（可能死循环）"))
 
       const n = byId.get(id)!
       const d = n.data
@@ -205,7 +206,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
               const res = await fetch('/dsh-workflow/run', {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ program: d.code ?? '', language: 'python', input, timeout: parseInt(d.timeout ?? '', 10) || 0 }),
+                body: JSON.stringify({ program: d.code ?? '', language: 'esm-js', input, timeout: parseInt(d.timeout ?? '', 10) || 0 }),
               })
               const data = await parseResponse(res)
               if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
@@ -279,7 +280,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
               if (data.error) throw new Error(String(data.error))
               out = data.output ?? ''
               runLogs = data.createdSession
-                ? [`为「${data.workspaceTitle ?? '工作区'}」创建了运行会话 ${data.sessionId ?? ''}`.trim()]
+                ? [tr('为「{workspace}」创建了运行会话 {session}', { workspace: data.workspaceTitle ?? tr('工作区'), session: data.sessionId ?? '' }).trim()]
                 : []
               nodeError = undefined
               if (attempts.length > 0) attempts.push({ attempt, status: 'ok', ms: ms() })
@@ -401,7 +402,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       await executeNode(sid, '', visited)
     }
     if (!ran) {
-      await dialogAlert('工作流没有可执行的节点')
+      await dialogAlert(tr("工作流没有可执行的节点"))
       return
     }
     const afterState = useCanvasStore.getState()
@@ -449,8 +450,8 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
   const persistWorkflow = async (options: { asNew?: boolean; name?: string } = {}): Promise<void> => {
     const store = useCanvasStore.getState()
     if (options.asNew !== true && store.workflowSource === 'template') {
-      await dialogAlert('无法保存内置流程', {
-        detail: '内置流程无法直接保存。请使用「另存为」将其保存成你自己的流程。',
+      await dialogAlert(tr("无法保存内置流程"), {
+        detail: tr("内置流程无法直接保存。请使用「另存为」将其保存成你自己的流程。"),
       })
       return
     }
@@ -477,7 +478,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       store.bumpWorkflows()
       setSavedAt(new Date().toLocaleTimeString())
     } catch (err) {
-      await dialogAlert(`${options.asNew === true ? '另存为' : '保存'}失败`, {
+      await dialogAlert(options.asNew === true ? tr('另存为失败') : tr('保存失败'), {
         detail: err instanceof Error ? err.message : String(err),
       })
     } finally {
@@ -489,15 +490,15 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
 
   const onSaveAs = async (): Promise<void> => {
     const store = useCanvasStore.getState()
-    const suggested = `${store.workflowName.trim() || 'Untitled workflow'} 副本`
-    const input = await dialogPrompt('另存为新工作流', suggested, {
-      detail: '请输入新工作流的名称。',
-      confirmText: '另存为',
+    const suggested = tr('{name} 副本', { name: store.workflowName.trim() || tr('Untitled workflow') })
+    const input = await dialogPrompt(tr("另存为新工作流"), suggested, {
+      detail: tr("请输入新工作流的名称。"),
+      confirmText: tr("另存为"),
     })
     if (input === null) return
     const name = input.trim()
     if (name === '') {
-      await dialogAlert('工作流名称不能为空')
+      await dialogAlert(tr("工作流名称不能为空"))
       return
     }
     await persistWorkflow({ asNew: true, name })
@@ -512,9 +513,9 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       store.nodes.length === 1 &&
       store.nodes[0]?.data.kind === 'trigger'
     if (!pristine) {
-      const ok = await dialogConfirm('新建工作流', {
-        detail: '新建会清空当前画布，未保存的修改将丢失。继续？',
-        confirmText: '新建',
+      const ok = await dialogConfirm(tr("新建工作流"), {
+        detail: tr("新建会清空当前画布，未保存的修改将丢失。继续？"),
+        confirmText: tr("新建"),
         danger: true,
       })
       if (!ok) return
@@ -571,7 +572,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
         const doc = JSON.parse(String(reader.result)) as WorkflowDocument
         useCanvasStore.getState().importDocument(doc)
       } catch (err) {
-        void dialogAlert('导入失败', { detail: err instanceof Error ? err.message : String(err) })
+        void dialogAlert(tr("导入失败"), { detail: err instanceof Error ? err.message : String(err) })
       }
     }
     reader.readAsText(file)
@@ -583,10 +584,9 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
         <button
           className="wf-btn wf-btn--ghost"
           onClick={() => useAppStore.getState().openWorkflowList()}
-          title="返回工作流列表"
+          title={tr("返回工作流列表")}
         >
-          ← 工作流列表
-        </button>
+          {tr("← 工作流列表")}</button>
         <span className="wf-toolbar__divider" aria-hidden="true" />
         <input
           className="wf-name"
@@ -597,10 +597,9 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
         {workflowSource === 'template' && (
           <span
             className="wf-builtin-badge"
-            title="内置流程模板：无法直接保存，请使用「另存为」保存成自己的流程"
+            title={tr("内置流程模板：无法直接保存，请使用「另存为」保存成自己的流程")}
           >
-            内置模板
-          </span>
+            {tr("内置模板")}</span>
         )}
         <span className="wf-toolbar__divider" aria-hidden="true" />
         <WorkspacePicker
@@ -612,34 +611,31 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       </div>
       <div className="wf-toolbar__actions">
         <div className="wf-toolbar__utilities">
-          <button className="wf-btn" onClick={() => void onNew()} title="新建空白工作流">
-            新建
-          </button>
+          <button className="wf-btn" onClick={() => void onNew()} title={tr("新建空白工作流")}>
+            {tr("新建")}</button>
           <button
             className="wf-btn"
             onClick={() => void onSave()}
             disabled={saving}
             title={
               workflowSource === 'template'
-                ? '内置流程无法直接保存，请使用「另存为」保存成自己的流程'
+                ? tr("内置流程无法直接保存，请使用「另存为」保存成自己的流程")
                 : savedAt
-                  ? `上次保存 ${savedAt}`
-                  : '保存到 dsh-workflow/workflows'
+                  ? tr('上次保存 {time}', { time: savedAt })
+                  : tr("保存到 dsh-workflow/workflows")
             }
           >
-            {saving ? '保存中…' : '保存'}
+            {saving ? tr("保存中…") : tr("保存")}
           </button>
           <button
             className="wf-btn"
             onClick={() => void onSaveAs()}
             disabled={saving || viewingRun !== null}
-            title={viewingRun !== null ? '正在回放某次运行，返回编辑后再另存为' : '把当前画布另存为一份新工作流'}
+            title={viewingRun !== null ? tr("正在回放某次运行，返回编辑后再另存为") : tr("把当前画布另存为一份新工作流")}
           >
-            另存为
-          </button>
+            {tr("另存为")}</button>
           <label className="wf-btn">
-            导入
-            <input
+            {tr("导入")}<input
               type="file"
               accept="application/json,.json"
               style={{ display: 'none' }}
@@ -650,14 +646,13 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
             />
           </label>
           <button className="wf-btn" onClick={onExport}>
-            导出
-          </button>
+            {tr("导出")}</button>
           <button
             className="wf-btn"
             onClick={toggleNodeCardsCollapsed}
-            title={nodeCardsCollapsed ? '展开全部节点内容' : '折叠全部节点内容'}
+            title={nodeCardsCollapsed ? tr("展开全部节点内容") : tr("折叠全部节点内容")}
           >
-            {nodeCardsCollapsed ? '展开全部' : '折叠全部'}
+            {nodeCardsCollapsed ? tr("展开全部") : tr("折叠全部")}
           </button>
         </div>
         <div className="wf-toolbar__primary-actions">
@@ -665,13 +660,12 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
             className="wf-btn wf-btn--create"
             onClick={() => void onRun()}
             disabled={viewingRun !== null}
-            title={viewingRun !== null ? '正在回放某次运行，先返回编辑再试运行' : '试运行（不创建实例、不写入运行记录）'}
+            title={viewingRun !== null ? tr("正在回放某次运行，先返回编辑再试运行") : tr("试运行（不创建实例、不写入运行记录）")}
           >
             <svg className="wf-btn__icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
               <path d="M8 5v14l11-7z" />
             </svg>
-            试运行
-          </button>
+            {tr("试运行")}</button>
           <button
             className="wf-btn wf-btn--primary wf-btn--run"
             onClick={() =>
@@ -681,7 +675,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
               })
             }
             disabled={viewingRun !== null}
-            title={viewingRun !== null ? '正在回放某次运行，先返回编辑再创建实例' : '创建一条新的流程实例（创建后为未运行状态）'}
+            title={viewingRun !== null ? tr("正在回放某次运行，先返回编辑再创建实例") : tr("创建一条新的流程实例（创建后为未运行状态）")}
           >
             <svg
               className="wf-btn__icon"
@@ -698,8 +692,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
               <rect x="4" y="4" width="16" height="16" rx="3" />
               <path d="M12 8v8M8 12h8" />
             </svg>
-            创建实例
-          </button>
+            {tr("创建实例")}</button>
         </div>
       </div>
       {launch !== null && (

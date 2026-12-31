@@ -1,3 +1,4 @@
+import { tr } from '../i18n/index.js'
 /**
  * Launch-instance dialog: freezes the current workflow definition into a new
  * instance. Opening it from the designer passes the live canvas document;
@@ -82,17 +83,17 @@ export function LaunchInstanceDialog({ onClose, doc, workflowId, workflowName }:
   const submit = async (): Promise<void> => {
     setError('')
     if (doc === undefined && selectedWorkflow === '') {
-      setError('请选择要创建实例的工作流')
+      setError(tr("请选择要创建实例的工作流"))
       return
     }
     setBusy(true)
     try {
       const selectedWorkspace = await useWorkspaceStore.getState().ensureSelected()
       if (selectedWorkspace === null) {
-        throw new Error('没有可用的执行工作区，请先在 DSH 侧边栏添加或连接一个工作区')
+        throw new Error(tr("没有可用的执行工作区，请先在 DSH 侧边栏添加或连接一个工作区"))
       }
       const body: Record<string, unknown> = {
-        ...(name.trim() === '' ? {} : { name: name.trim() }),
+        name: name.trim() === '' ? tr('未命名') : name.trim(),
         ...(input.trim() === '' ? {} : { input }),
         workspaceId: selectedWorkspace,
       }
@@ -120,50 +121,50 @@ export function LaunchInstanceDialog({ onClose, doc, workflowId, workflowName }:
 
   return createPortal(
     <div className="wf-dialog-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="wf-modal" role="dialog" aria-label="创建实例">
+      <div className="wf-modal" role="dialog" aria-label={tr("创建实例")}>
         <div className="wf-modal__head">
-          <strong>创建实例</strong>
-          <button type="button" className="wf-modal__close" onClick={onClose} aria-label="关闭">
+          <strong>{tr("创建实例")}</strong>
+          <button type="button" className="wf-modal__close" onClick={onClose} aria-label={tr("关闭")}>
             <IconDismiss size={16} />
           </button>
         </div>
         <div className="wf-modal__body">
           {doc !== undefined ? (
             <div className="wf-field">
-              <span>工作流（当前定义快照）</span>
+              <span>{tr("工作流（当前定义快照）")}</span>
               <div className="wf-readout">{displayName}</div>
             </div>
           ) : (
             <label className="wf-field">
-              <span>选择工作流</span>
+              <span>{tr("选择工作流")}</span>
               <select
                 value={selectedWorkflow}
                 disabled={loading || workflows.length === 0}
                 onChange={(e) => setSelectedWorkflow(e.target.value)}
               >
-                {workflows.length === 0 && <option value="">{loading ? '加载中…' : '暂无可用工作流'}</option>}
+                {workflows.length === 0 && <option value="">{loading ? tr("加载中…") : tr("暂无可用工作流")}</option>}
                 {workflows.map((row) => (
                   <option key={row.id} value={row.id}>
                     {row.name}
-                    {row.source === 'template' ? '（内置）' : ''}
+                    {row.source === 'template' ? tr("（内置）") : ''}
                   </option>
                 ))}
               </select>
             </label>
           )}
           <label className="wf-field">
-            <span>实例名称（可选）</span>
+            <span>{tr("实例名称（可选）")}</span>
             <input
               type="text"
               className="wf-input wf-modal__input"
-              placeholder="留空则为「未命名」（重名自动追加 _1）"
+              placeholder={tr("留空则为「未命名」（重名自动追加 _1）")}
               maxLength={120}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </label>
           <div className="wf-field">
-            <span>执行工作区（创建后不可修改）</span>
+            <span>{tr("执行工作区（创建后不可修改）")}</span>
             <WorkspacePicker
               options={workspaceOptions}
               value={executionWorkspaceId}
@@ -172,23 +173,22 @@ export function LaunchInstanceDialog({ onClose, doc, workflowId, workflowName }:
             />
           </div>
           <label className="wf-field">
-            <span>初始输入（可选）</span>
+            <span>{tr("初始输入（可选）")}</span>
             <textarea
               rows={3}
-              placeholder="传给流程入口的文本；留空使用流程节点自带的输入"
+              placeholder={tr("传给流程入口的文本；留空使用流程节点自带的输入")}
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
           </label>
-          <div className="wf-muted">创建后实例处于「未运行」状态，需进入实例画布点击「运行」才开始执行。</div>
+          <div className="wf-muted">{tr("创建后实例处于「未运行」状态，需进入实例画布点击「运行」才开始执行。")}</div>
           {error !== '' && <div className="wf-modal__error">{error}</div>}
         </div>
         <div className="wf-modal__foot">
           <button type="button" className="wf-btn" onClick={onClose} disabled={busy}>
-            取消
-          </button>
+            {tr("取消")}</button>
           <button type="button" className="wf-btn wf-btn--primary" onClick={() => void submit()} disabled={busy || loading}>
-            {busy ? '创建中…' : '创建实例'}
+            {busy ? tr("创建中…") : tr("创建实例")}
           </button>
         </div>
       </div>
