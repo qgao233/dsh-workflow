@@ -16,6 +16,7 @@ import { Toolbar } from './Toolbar.js'
 import { Inspector } from './Inspector.js'
 import { NodePalette } from './NodePalette.js'
 import { WorkflowLibrary, WORKFLOW_DRAG_TYPE, loadWorkflowFile } from './WorkflowLibrary.js'
+import { FitViewOnChange } from './FitViewOnChange.js'
 
 const nodeTypes = { workflow: WorkflowNodeView }
 
@@ -48,6 +49,9 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
   const selectedId = useCanvasStore((s) => s.selectedId)
   const viewingRun = useCanvasStore((s) => s.viewingRun)
   const exitRunView = useCanvasStore((s) => s.exitRunView)
+  const trialRunAt = useCanvasStore((s) => s.trialRunAt)
+  const clearTrialRun = useCanvasStore((s) => s.clearTrialRun)
+  const fitViewNonce = useCanvasStore((s) => s.fitViewNonce)
   const [openPanel, setOpenPanel] = useState<'nodes' | 'workflows' | null>(null)
   const rfRef = useRef<RFInstance | null>(null)
   const renderedEdges = useMemo(() => {
@@ -102,10 +106,19 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
   }
 
   return (
-    <div className="wf-shell">
+    <div className="wf-shell wf-designer">
       <Toolbar onExitNodeMode={onExitNodeMode} />
       <div className="wf-main">
         <div className="wf-canvas">
+          {trialRunAt !== null && (
+            <div className="wf-debugbanner" role="status">
+              <span className="wf-debugbanner__dot" aria-hidden="true" />
+              <span>试运行调试结果 · {trialRunAt}（不创建实例、不写入运行记录）</span>
+              <button className="wf-btn wf-btn--xs" onClick={clearTrialRun}>
+                退出调试
+              </button>
+            </div>
+          )}
           <ReactFlow
             nodes={nodes}
             edges={renderedEdges}
@@ -132,6 +145,7 @@ export function Canvas({ onExitNodeMode }: { onExitNodeMode?: () => void } = {})
             proOptions={{ hideAttribution: true }}
             deleteKeyCode={null}
           >
+            <FitViewOnChange nonce={fitViewNonce} />
             <Background variant={BackgroundVariant.Dots} gap={18} size={1} />
             <Controls />
             <MiniMap

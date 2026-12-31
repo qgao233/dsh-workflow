@@ -10,13 +10,13 @@
  * @module components/Toolbar
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useCanvasStore } from '../store/canvas.js'
+import { useAppStore } from '../store/app.js'
+import { useWorkspaceStore } from '../store/workspaces.js'
 import type { WorkflowDocument, WorkflowNodeData } from '../model.js'
-import { ScheduleBoard } from './ScheduleBoard.js'
-import { HelpDoc } from './HelpDoc.js'
+import { LaunchInstanceDialog } from './LaunchInstanceDialog.js'
 import { WorkspacePicker } from './WorkspacePicker.js'
-import type { WorkspaceOption } from './WorkspacePicker.js'
 
 
 /** JSON response of the host run routes. */
@@ -32,9 +32,6 @@ type RunResponse = {
   createdSession?: boolean
   usedFallbackWorkspace?: boolean
 }
-
-/** One Workspace row plus the state of its workflow runner session. */
-type WorkspaceRow = WorkspaceOption
 
 const now = (): string => new Date().toLocaleTimeString()
 
@@ -87,119 +84,35 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
   const executionWorkspaceId = useCanvasStore((s) => s.executionWorkspaceId)
   const setExecutionWorkspace = useCanvasStore((s) => s.setExecutionWorkspace)
   const viewingRun = useCanvasStore((s) => s.viewingRun)
-  const nameRef = useRef<HTMLInputElement>(null)
-  const [showBoard, setShowBoard] = useState(false)
-  const [showHelp, setShowHelp] = useState(false)
+  const workspaces = useWorkspaceStore((s) => s.options)
+  const workspaceError = useWorkspaceStore((s) => s.error)
+  const fetchWorkspaces = useWorkspaceStore((s) => s.fetchWorkspaces)
   const [saving, setSaving] = useState(false)
   const [savedAt, setSavedAt] = useState('')
-  const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([])
-  const [workspaceError, setWorkspaceError] = useState('')
+  const [launch, setLaunch] = useState<{ doc: WorkflowDocument; workflowId: string | null } | null>(null)
 
-  // Workspaces are where Agent nodes execute: each one has (or will get) its
-  // own workflow runner session, so the child inherits that Workspace's
-  // directory and sandbox boundary. Pick one explicitly; a fresh canvas falls
-  // back to the last Workspace used, then the first registered one.
   useEffect(() => {
-    let cancelled = false
-    const load = async (): Promise<void> => {
-      try {
-        const res = await fetch('/dsh-workflow/workspaces', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: '{}',
-        })
-        const data = (await res.json().catch(() => ({}))) as {
-          workspaces?: WorkspaceRow[]
-          lastWorkspaceId?: string | null
-          error?: string
-        }
-        if (cancelled) return
-        if (!res.ok) {
-          setWorkspaceError(data.error ?? `HTTP ${res.status}`)
-          return
-        }
-        const list = Array.isArray(data.workspaces) ? data.workspaces : []
-        setWorkspaces(list)
-        setWorkspaceError('')
-        const store = useCanvasStore.getState()
-        if (store.executionWorkspaceId === null && list.length > 0) {
-          const preferred = list.find((w) => w.id === data.lastWorkspaceId) ?? list[0]
-          store.setExecutionWorkspace(preferred.id, preferred.title)
-        }
-      } catch (err) {
-        if (!cancelled) setWorkspaceError(err instanceof Error ? err.message : String(err))
-      }
-    }
-    void load()
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    void fetchWorkspaces()
+  }, [fetchWorkspaces])
 
-  /**
-   * Hand one manual run to the host so it is stored exactly like a scheduled run.
-   *
-   * The canvas keeps only each node's latest `lastRun` (live feedback), so without
-   * this a manual run leaves no trace and "view that run" could never show it.
-   */
-  const reportRun = async (startedAt: number): Promise<void> => {
-    const current = useCanvasStore.getState()
-    const executed = current.nodes.filter((node) => node.data.lastRun !== undefined)
-    if (executed.length === 0) return
-    const nodes = current.nodes.map((node) => {
-      const outcome = node.data.lastRun
-      const base = { id: node.id, kind: node.data.kind, label: node.data.label }
-      if (outcome === undefined) return { ...base, status: 'skipped', ms: 0 }
-      return {
-        ...base,
-        status: outcome.error === undefined ? 'ok' : 'error',
-        ms: outcome.duration ?? 0,
-        ...(outcome.value === undefined ? {} : { output: outcome.value }),
-        ...(outcome.error === undefined ? {} : { error: outcome.error }),
-        ...(outcome.logs.length > 0 ? { logs: outcome.logs } : {}),
-        ...(outcome.attempts === undefined ? {} : { attempts: outcome.attempts }),
-      }
-    })
-    const outputNode = [...current.nodes]
-      .reverse()
-      .find((node) => node.data.kind === 'output' && node.data.lastRun !== undefined)
-    const output = outputNode?.data.lastRun?.value ?? executed.at(-1)?.data.lastRun?.value
-    try {
-      await fetch('/dsh-workflow/record-run', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          workflowName: current.workflowName,
-          doc: current.exportDocument(),
-          startedAt: new Date(startedAt).toISOString(),
-          durationMs: Date.now() - startedAt,
-          nodes,
-          ...(output === undefined ? {} : { output }),
-        }),
-      })
-    } catch {
-      /* history is best-effort; a failed report must not fail the run */
-    }
-  }
-
+  /** Local trial/debug run: runs nodes on this canvas without creating an instance or run record. */
   const onRun = async () => {
     const store = useCanvasStore.getState()
     const nodes = store.nodes
     const edges = store.edges
-    const startedAt = Date.now()
     if (nodes.length === 0) {
       alert('工作流为空')
       return
     }
     // Agent nodes need a Workspace: that is what decides which runner session
-    // (directory + sandbox boundary) the child belongs to. Never guess silently.
-    if (nodes.some((n) => n.data.kind === 'agent') && store.executionWorkspaceId === null) {
-      alert(
-        workspaces.length === 0
-          ? '没有可用的工作区。请先在侧边栏添加一个工作区，再运行 Agent 节点。'
-          : '请先在顶栏选择「执行工作区」，再运行 Agent 节点。',
-      )
-      return
+    // (directory + sandbox boundary) the child belongs to. Auto-pick the
+    // plugin default / first workspace before giving up.
+    if (nodes.some((n) => n.data.kind === 'agent')) {
+      const selected = await useWorkspaceStore.getState().ensureSelected()
+      if (selected === null) {
+        alert('没有可用的工作区。请先在侧边栏添加一个工作区，再试运行 Agent 节点。')
+        return
+      }
     }
     const byId = new Map(nodes.map((n) => [n.id, n]))
     const edgesFrom = (id: string): typeof edges => edges.filter((e) => e.source === id)
@@ -479,8 +392,11 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
     for (const sid of startIds) {
       await executeNode(sid, '', visited)
     }
-    if (!ran) alert('工作流没有可执行的节点。')
-    await reportRun(startedAt)
+    if (!ran) {
+      alert('工作流没有可执行的节点。')
+      return
+    }
+    useCanvasStore.getState().setTrialRunAt(new Date().toLocaleTimeString())
   }
 
   /**
@@ -506,6 +422,7 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       const data = (await res.json().catch(() => ({}))) as { id?: string; name?: string; error?: string }
       if (!res.ok || typeof data.id !== 'string') throw new Error(data.error ?? `HTTP ${res.status}`)
       store.setWorkflowId(data.id)
+      useAppStore.getState().openDesigner(data.id)
       // The host de-duplicates names (`X` → `X (2)`); follow whatever it stored
       // so the toolbar title and the library row cannot disagree.
       if (typeof data.name === 'string' && data.name !== '') store.setWorkflowName(data.name)
@@ -604,25 +521,20 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
   return (
     <div className="wf-toolbar">
       <div className="wf-toolbar__brand">
-        <span className="wf-toolbar__mode">DSH 工作流</span>
+        <button
+          className="wf-btn wf-btn--ghost"
+          onClick={() => useAppStore.getState().openWorkflowList()}
+          title="返回工作流列表"
+        >
+          ← 工作流列表
+        </button>
         <span className="wf-toolbar__divider" aria-hidden="true" />
         <input
-          ref={nameRef}
           className="wf-name"
           value={workflowName}
           onChange={(e) => setWorkflowName(e.target.value)}
           aria-label="Workflow name"
         />
-        <button
-          className="wf-name__edit"
-          onClick={() => nameRef.current?.focus()}
-          title="重命名工作流"
-          aria-label="重命名工作流"
-        >
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-            <path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
-          </svg>
-        </button>
         <span className="wf-toolbar__divider" aria-hidden="true" />
         <WorkspacePicker
           options={workspaces}
@@ -633,21 +545,6 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
       </div>
       <div className="wf-toolbar__actions">
         <div className="wf-toolbar__utilities">
-          <button
-            className="wf-help-btn"
-            onClick={() => setShowHelp(true)}
-            title="使用文档"
-            aria-label="使用文档"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M6 2.5h9L19.5 7v14.5H6z" />
-              <path d="M15 2.5V7h4.5" />
-              <path d="M9.2 11h6" />
-              <path d="M9.2 13.4h4.6" />
-              <path d="M9.2 15.8h6" />
-              <path d="M9.2 18.2h4.6" />
-            </svg>
-          </button>
           <button className="wf-btn" onClick={onNew} title="新建空白工作流">
             新建
           </button>
@@ -682,28 +579,57 @@ export function Toolbar({ onExitNodeMode }: { onExitNodeMode?: () => void }) {
           <button className="wf-btn" onClick={onExport}>
             导出
           </button>
-          <button className="wf-btn" onClick={() => setShowBoard(true)} title="定时任务 / 监听">
-            定时/监听
-          </button>
         </div>
         <div className="wf-toolbar__primary-actions">
           <button
-            className="wf-btn wf-btn--primary"
-            onClick={onRun}
+            className="wf-btn wf-btn--create"
+            onClick={() => void onRun()}
             disabled={viewingRun !== null}
-            title={viewingRun !== null ? '正在回放某次运行，先返回编辑再运行' : '运行工作流'}
+            title={viewingRun !== null ? '正在回放某次运行，先返回编辑再试运行' : '试运行（不创建实例、不写入运行记录）'}
           >
-            ▶ 运行
+            <svg className="wf-btn__icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+            试运行
           </button>
-          {onExitNodeMode && (
-            <button className="wf-btn wf-btn--exit" onClick={onExitNodeMode}>
-              退出 DSH 工作流
-            </button>
-          )}
+          <button
+            className="wf-btn wf-btn--primary wf-btn--run"
+            onClick={() =>
+              setLaunch({
+                doc: useCanvasStore.getState().exportDocument(),
+                workflowId: useCanvasStore.getState().workflowId,
+              })
+            }
+            disabled={viewingRun !== null}
+            title={viewingRun !== null ? '正在回放某次运行，先返回编辑再创建实例' : '创建一条新的流程实例（创建后为未运行状态）'}
+          >
+            <svg
+              className="wf-btn__icon"
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="4" y="4" width="16" height="16" rx="3" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+            创建实例
+          </button>
         </div>
       </div>
-      {showBoard && <ScheduleBoard onClose={() => setShowBoard(false)} />}
-      {showHelp && <HelpDoc onClose={() => setShowHelp(false)} />}
+      {launch !== null && (
+        <LaunchInstanceDialog
+          onClose={() => setLaunch(null)}
+          doc={launch.doc}
+          workflowId={launch.workflowId}
+          workflowName={workflowName}
+        />
+      )}
     </div>
   )
 }

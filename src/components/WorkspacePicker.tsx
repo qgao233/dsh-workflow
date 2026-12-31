@@ -18,6 +18,7 @@ export interface WorkspaceOption {
   id: string
   title: string
   path: string | null
+  isDefault?: boolean
   runner: { sessionId: string; title: string; live: boolean; visible: boolean | null } | null
 }
 
@@ -157,7 +158,10 @@ export function WorkspacePicker({
               >
                 <span className="wf-ws__rowCheck">{active ? <CheckIcon /> : null}</span>
                 <span className="wf-ws__rowText">
-                  <span className="wf-ws__rowTitle">{option.title}</span>
+                  <span className="wf-ws__rowTitle">
+                    {option.title}
+                    {option.isDefault === true && <span className="wf-ws__badge">默认</span>}
+                  </span>
                   <span className="wf-ws__rowPath">{option.path ?? '（未知路径）'}</span>
                 </span>
                 <span className={`wf-ws__rowState${live ? ' wf-ws__rowState--live' : ''}`}>

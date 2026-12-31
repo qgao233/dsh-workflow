@@ -31,6 +31,29 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { WorkflowDocument, WorkflowEdge, WorkflowNode, WorkflowNodeData } from './model.js'
 import { isExampleId, listExamples, readExample } from './examples.js'
+import {
+  appendEvent,
+  cloneDefinitionSnapshot,
+  computeStructureFingerprint,
+  countActiveInstances,
+  deleteInstanceRecord,
+  initialNodeStates,
+  instanceStats,
+  instanceSummary,
+  isTerminalStatus,
+  listInstanceRecords,
+  newInstanceId,
+  nextInstanceName,
+  pruneInstances,
+  readInstance,
+  withInstanceLock,
+  writeInstance,
+  type InstanceEvent,
+  type InstanceStatus,
+  type InstanceTrigger,
+  type NodeInstanceState,
+  type WorkflowInstance,
+} from './instance.js'
 export const name = 'dsh-workflow'
 export const inject = ['webServer'] as const
 
@@ -39,7 +62,7 @@ export const inject = ['webServer'] as const
  * so a stale module generation (a host that has not reloaded the plugin yet)
  * is visible in the report instead of being guessed at.
  */
-const BUILD_REVISION = '2026-11-18.2'
+const BUILD_REVISION = '2026-12-31.5'
 
 /**
  * Wall-clock ceiling for one Python code node. The per-node `timeout` (seconds)
@@ -185,6 +208,8 @@ interface WorkspaceLike {
 interface WorkspaceRegistryLike {
   list(): WorkspaceLike[]
   get(id: string): WorkspaceLike | undefined
+  resolveByPath?(path: string): Promise<WorkspaceLike | undefined>
+  create?(path: string, title?: string): Promise<WorkspaceLike>
 }
 
 /** `ctx.agentLoop` — the agent factory; `resume` revives a persisted session. */
@@ -558,6 +583,8 @@ interface ScheduleRecord {
   nextFireAt?: string
   /** `ended` keeps the record (and its run history) after the user stops it. */
   status?: 'active' | 'ended'
+  /** Optional cap on concurrent active instances for this schedule (undefined = unlimited). */
+  maxConcurrent?: number
 }
 
 interface NodeAttempt {
@@ -620,6 +647,8 @@ interface RunFile {
   /** Set for runs fired by a `listen` node, so the board can group them. */
   nodeId?: string
   scheduleId?: string
+  /** Set when the run was produced inside a workflow instance. */
+  instanceId?: string
   trigger: 'manual' | 'cron' | 'listen'
   startedAt: string
   durationMs: number
@@ -670,16 +699,6 @@ function saveSchedules(list: ScheduleRecord[]): void {
 }
 
 /** What the board needs about one task without shipping its whole document. */
-/**
- * Scheduled tasks whose current run has not settled yet.
- *
- * Both entry points share it: a cron occurrence is skipped while one is running
- * (see `driveSchedules`), and "run once" from the board is refused with 409, so
- * one task can never execute concurrently with itself. It also drives the
- * `running` flag the board uses to grey out the button.
- */
-const schedulesInFlight = new Set<string>()
-
 function scheduleSummary(record: ScheduleRecord): Record<string, unknown> {
   const active = record.status !== 'ended'
   // The durable anchor is the truth; a record without one only exists mid-
@@ -698,7 +717,13 @@ function scheduleSummary(record: ScheduleRecord): Record<string, unknown> {
     ...(record.lastFired === undefined ? {} : { lastFired: record.lastFired }),
     ...(active && anchor !== null ? { nextFire: anchor } : {}),
     ...(overdue ? { overdue: true } : {}),
-    ...(schedulesInFlight.has(record.id) ? { running: true } : {}),
+    ...(record.maxConcurrent === undefined ? {} : { maxConcurrent: record.maxConcurrent }),
+    ...(listInstanceRecords().some(
+      (i) =>
+        i.sourceRef?.scheduleId === record.id && (i.status === 'running' || i.status === 'waiting'),
+    )
+      ? { running: true }
+      : {}),
   }
 }
 function loadRuns(): RunRecord[] {
@@ -757,9 +782,23 @@ interface WorkflowSummary {
   id: string
   name: string
   description?: string
+  createdAt?: string
   updatedAt?: string
   nodeCount: number
+  edgeCount: number
   source: WorkflowSource
+}
+
+/** Structural metadata for one workflow row (node/edge counts + description). */
+function workflowDocSummary(doc: WorkflowDocument): Pick<
+  WorkflowSummary,
+  'nodeCount' | 'edgeCount' | 'description'
+> {
+  return {
+    ...(typeof doc.description === 'string' ? { description: doc.description } : {}),
+    nodeCount: Array.isArray(doc.nodes) ? doc.nodes.length : 0,
+    edgeCount: Array.isArray(doc.edges) ? doc.edges.length : 0,
+  }
 }
 
 /**
@@ -775,13 +814,32 @@ function listWorkflows(): WorkflowSummary[] {
     const id = entry.slice(0, -'.json'.length)
     if (!WORKFLOW_ID_PATTERN.test(id)) continue
     try {
-      const doc = JSON.parse(readFileSync(join(dir, entry), 'utf8')) as WorkflowDocument & { updatedAt?: string }
+      const file = join(dir, entry)
+      const doc = JSON.parse(readFileSync(file, 'utf8')) as WorkflowDocument & {
+        createdAt?: string
+        updatedAt?: string
+      }
+      let createdAt: string | undefined =
+        typeof doc.createdAt === 'string' && doc.createdAt !== '' ? doc.createdAt : undefined
+      let mtime: string | undefined
+      try {
+        const stat = statSync(file)
+        if (createdAt === undefined) {
+          const birth = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.ctimeMs
+          if (Number.isFinite(birth) && birth > 0) createdAt = new Date(birth).toISOString()
+        }
+        mtime = stat.mtime.toISOString()
+      } catch {
+        /* keep whatever createdAt we already resolved */
+      }
+      const updatedAt =
+        typeof doc.updatedAt === 'string' && doc.updatedAt !== '' ? doc.updatedAt : mtime
       out.push({
         id,
         name: typeof doc.name === 'string' && doc.name.trim() ? doc.name : id,
-        ...(typeof doc.description === 'string' ? { description: doc.description } : {}),
-        ...(typeof doc.updatedAt === 'string' ? { updatedAt: doc.updatedAt } : {}),
-        nodeCount: Array.isArray(doc.nodes) ? doc.nodes.length : 0,
+        ...workflowDocSummary(doc),
+        ...(createdAt === undefined ? {} : { createdAt }),
+        ...(updatedAt === undefined ? {} : { updatedAt }),
         source: 'user',
       })
     } catch {
@@ -791,7 +849,15 @@ function listWorkflows(): WorkflowSummary[] {
   const saved = new Set(out.map((row) => row.id))
   for (const example of listExamples()) {
     if (saved.has(example.id)) continue
-    out.push({ ...example, source: 'template' })
+    const doc = readExample(example.id)
+    out.push({
+      id: example.id,
+      name: example.name,
+      ...(doc === undefined
+        ? { description: example.description, nodeCount: example.nodeCount, edgeCount: 0 }
+        : workflowDocSummary(doc)),
+      source: 'template',
+    })
   }
   return out.sort((a, b) => {
     if (a.source !== b.source) return a.source === 'template' ? 1 : -1
@@ -831,16 +897,37 @@ function uniqueWorkflowName(desired: unknown, exceptId?: string): string {
   return `${base} (${Date.now().toString(36)})`
 }
 
+/**
+ * Resolve the durable creation time of an existing workflow file. Prefers the
+ * explicit `createdAt` field; older files fall back to filesystem birth/ctime.
+ */
+function existingWorkflowCreatedAt(path: string): string | undefined {
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { createdAt?: unknown; updatedAt?: unknown }
+    if (typeof raw.createdAt === 'string' && raw.createdAt !== '') return raw.createdAt
+    const stat = statSync(path)
+    const birth = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.ctimeMs
+    if (Number.isFinite(birth) && birth > 0) return new Date(birth).toISOString()
+    if (typeof raw.updatedAt === 'string' && raw.updatedAt !== '') return raw.updatedAt
+  } catch {
+    /* ignore malformed existing file; overwrite will repair it */
+  }
+  return undefined
+}
+
 /** Write through a temp file + rename so a crash never leaves half a workflow. */
-function writeWorkflow(id: string, doc: WorkflowDocument): string {
+function writeWorkflow(id: string, doc: WorkflowDocument): { createdAt: string; updatedAt: string } {
   const path = workflowPath(id)
   if (path === undefined) throw new Error('invalid workflow id')
-  const updatedAt = new Date().toISOString()
-  const payload = { ...doc, id, updatedAt }
+  const now = new Date().toISOString()
+  // First save of a new workflow creates createdAt; updates (save/rename/copy overwrite)
+  // keep the existing value.
+  const createdAt = existsSync(path) ? (existingWorkflowCreatedAt(path) ?? now) : now
+  const payload = { ...doc, id, createdAt, updatedAt: now }
   const tmp = `${path}.tmp`
   writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8')
   renameSync(tmp, path)
-  return updatedAt
+  return { createdAt, updatedAt: now }
 }
 
 /* ---------------- resident listeners (the code trigger) ---------------- */
@@ -1068,15 +1155,28 @@ function drainListener(rt: ListenerRuntime): void {
   rt.state.queued = rt.queue.length
   if (next === undefined) return
   rt.inflight = true
-  const startedAt = Date.now()
   void (async () => {
     try {
       if (rt.doc === undefined) throw new Error('监听工作流快照缺失')
-      const run = await runDocumentGraph(ctx, rt.doc, next)
-      const file = runFileFromRecord(run, rt.doc, 'listen', Date.now() - startedAt)
-      file.workflowId = rt.state.workflowId
-      file.nodeId = rt.state.nodeId
-      persistRun(file)
+      const node = rt.doc.nodes.find((n) => n.id === rt.state.nodeId)
+      const limitRaw = node?.data.maxConcurrent ?? ''
+      const limit = Math.max(0, Math.floor(Number(limitRaw)) || 0)
+      if (
+        limit > 0 &&
+        countActiveInstances((i) => i.trigger === 'listen' && i.sourceRef?.listenerNodeId === rt.state.nodeId) >= limit
+      ) {
+        pushListenerLog(rt, `实例并发已达上限（${limit}），跳过本次事件`)
+        rt.state.droppedCount += 1
+        return
+      }
+      createInstanceRecord({
+        doc: rt.doc,
+        workflowId: rt.state.workflowId,
+        trigger: 'listen',
+        sourceRef: { listenerNodeId: rt.state.nodeId, event: next },
+        workspaceId: rt.doc.executionWorkspaceId ?? null,
+        input: next,
+      })
       rt.state.fireCount += 1
       rt.state.lastEventAt = new Date().toISOString()
     } catch (err) {
@@ -1349,6 +1449,7 @@ interface RunMeta {
   workflowId?: string
   nodeId?: string
   scheduleId?: string
+  instanceId?: string
   trigger: 'manual' | 'cron' | 'listen'
   startedAt: string
   durationMs: number
@@ -1365,6 +1466,7 @@ function runMeta(run: RunFile): RunMeta {
     ...(run.workflowId === undefined ? {} : { workflowId: run.workflowId }),
     ...(run.nodeId === undefined ? {} : { nodeId: run.nodeId }),
     ...(run.scheduleId === undefined ? {} : { scheduleId: run.scheduleId }),
+    ...(run.instanceId === undefined ? {} : { instanceId: run.instanceId }),
     trigger: run.trigger,
     startedAt: run.startedAt,
     durationMs: run.durationMs,
@@ -1391,6 +1493,7 @@ function listRuns(filter: {
   workflowId?: string
   nodeId?: string
   scheduleId?: string
+  instanceId?: string
   limit?: number
   search?: string
 }): RunMeta[] {
@@ -1413,6 +1516,7 @@ function listRuns(filter: {
     if (filter.workflowId !== undefined && meta.workflowId !== filter.workflowId) continue
     if (filter.nodeId !== undefined && meta.nodeId !== filter.nodeId) continue
     if (filter.scheduleId !== undefined && meta.scheduleId !== filter.scheduleId) continue
+    if (filter.instanceId !== undefined && meta.instanceId !== filter.instanceId) continue
     if (search.length > 0) {
       const haystack = `${meta.workflowName} ${meta.status} ${meta.trigger} ${meta.startedAt}`.toLowerCase()
       const inNodes = run.nodes.some(
@@ -1477,6 +1581,8 @@ interface CanvasSettings {
   bindings: Record<string, RunnerBinding>
   /** Workspace the next run falls back to when the request names none. */
   lastWorkspaceId?: string
+  /** Plugin-owned default workspace (auto-provisioned, shown in the DSH sidebar). */
+  defaultWorkspaceId?: string
 }
 
 /**
@@ -1494,10 +1600,99 @@ function loadSettings(): CanvasSettings {
   return {
     bindings: raw.bindings !== null && typeof raw.bindings === 'object' ? (raw.bindings as Record<string, RunnerBinding>) : {},
     ...(typeof raw.lastWorkspaceId === 'string' ? { lastWorkspaceId: raw.lastWorkspaceId } : {}),
+    ...(typeof raw.defaultWorkspaceId === 'string' ? { defaultWorkspaceId: raw.defaultWorkspaceId } : {}),
   }
 }
 function saveSettings(settings: CanvasSettings): void {
   writeJson(settingsFile(), settings)
+}
+
+/* ------------------------- default workspace ------------------------- */
+
+/** Plugin-owned default workspace directory (inside plugin data, like DS-Bot's team workspace). */
+function defaultWorkspaceDir(): string {
+  return join(dataDir(), 'workspace')
+}
+
+function sameWorkspacePath(a: string, b: string): boolean {
+  const norm = (p: string): string => {
+    const trimmed = p.replace(/[\\/]+$/, '')
+    return process.platform === 'win32' ? trimmed.replace(/\//g, '\\').toLowerCase() : trimmed
+  }
+  return norm(a) === norm(b)
+}
+
+let defaultWorkspaceInFlight: Promise<WorkspaceLike | undefined> | null = null
+
+/**
+ * Ensure the plugin-owned default workspace exists on disk and is registered in
+ * the host's workspace registry (which makes it show in the DSH conversation
+ * sidebar). Idempotent and safe to call concurrently.
+ */
+function ensureDefaultWorkspace(ctx: Context): Promise<WorkspaceLike | undefined> {
+  if (defaultWorkspaceInFlight !== null) return defaultWorkspaceInFlight
+  const pending = (async (): Promise<WorkspaceLike | undefined> => {
+    const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
+    if (registry === undefined) return undefined
+    const dir = defaultWorkspaceDir()
+    try {
+      mkdirSync(dir, { recursive: true })
+    } catch {
+      return undefined
+    }
+    const settings = loadSettings()
+    // Fast path: the remembered default workspace is still registered.
+    if (settings.defaultWorkspaceId !== undefined) {
+      const existing = registry.get(settings.defaultWorkspaceId)
+      if (existing !== undefined) {
+        try {
+          mkdirSync(existing.path ?? dir, { recursive: true })
+        } catch {
+          /* keep the registered workspace even if mkdir fails */
+        }
+        return existing
+      }
+    }
+    let workspace: WorkspaceLike | undefined
+    if (typeof registry.resolveByPath === 'function') {
+      try {
+        workspace = await registry.resolveByPath(dir)
+      } catch {
+        workspace = undefined
+      }
+    }
+    if (workspace === undefined) {
+      let list: WorkspaceLike[] = []
+      try {
+        list = registry.list()
+      } catch {
+        list = []
+      }
+      workspace = list.find((w) => typeof w.path === 'string' && sameWorkspacePath(w.path, dir))
+    }
+    if (workspace === undefined) {
+      if (typeof registry.create !== 'function') return undefined
+      workspace = await registry.create(dir, 'DSH 工作流')
+    }
+    if (workspace !== undefined) {
+      const next = loadSettings()
+      if (next.defaultWorkspaceId !== workspace.id) {
+        next.defaultWorkspaceId = workspace.id
+        if (next.lastWorkspaceId === undefined) next.lastWorkspaceId = workspace.id
+        saveSettings(next)
+      }
+    }
+    return workspace
+  })()
+    .catch((error) => {
+      console.info(`[dsh-workflow] default workspace unavailable: ${String(error)}`)
+      return undefined
+    })
+  defaultWorkspaceInFlight = pending
+  void pending.then(() => {
+    if (defaultWorkspaceInFlight === pending) defaultWorkspaceInFlight = null
+  })
+  return pending
 }
 
 /** Display name of a Workspace's runner session; also its sidebar row title. */
@@ -1525,7 +1720,12 @@ function resolveWorkspace(
     if (found === undefined) throw new Error(`Workspace not found: ${requestedId}`)
     return { workspace: found, usedFallback: false }
   }
-  const lastId = loadSettings().lastWorkspaceId
+  const settings = loadSettings()
+  if (settings.defaultWorkspaceId !== undefined) {
+    const defaultWs = list.find((w) => w.id === settings.defaultWorkspaceId)
+    if (defaultWs !== undefined) return { workspace: defaultWs, usedFallback: true }
+  }
+  const lastId = settings.lastWorkspaceId
   const remembered = lastId === undefined ? undefined : list.find((w) => w.id === lastId)
   if (remembered !== undefined) return { workspace: remembered, usedFallback: true }
   return { workspace: list[0], usedFallback: true }
@@ -1853,7 +2053,10 @@ async function runDocumentGraph(ctx: Context, doc: WorkflowDocument, initialInpu
           if (!agents || !subagents) nodeError = 'subagent services unavailable on this host'
           else {
             // Scheduled runs have no UI: the workspace comes from the saved
-            // document (or the last one used), never from a live root agent.
+            // document (or the default/last one used), never from a live root agent.
+            if (typeof doc.executionWorkspaceId !== 'string' || doc.executionWorkspaceId === '') {
+              await ensureDefaultWorkspace(ctx)
+            }
             const runner = await ensureRunner(ctx, doc.executionWorkspaceId)
             const delegated = await delegateToSubagent(
               subagents,
@@ -1999,6 +2202,562 @@ async function runDocumentGraph(ctx: Context, doc: WorkflowDocument, initialInpu
   }
 }
 
+/* ------------------------------ workflow instances ------------------------------ */
+
+function runTriggerOf(trigger: InstanceTrigger): 'manual' | 'cron' | 'listen' {
+  if (trigger === 'schedule') return 'cron'
+  if (trigger === 'listen') return 'listen'
+  return 'manual'
+}
+
+function instanceInputString(input: unknown): string {
+  if (typeof input === 'string') return input
+  if (input === undefined || input === null) return ''
+  try {
+    return JSON.stringify(input)
+  } catch {
+    return String(input)
+  }
+}
+
+interface CreateInstanceInput {
+  doc: WorkflowDocument
+  workflowId?: string
+  workflowName?: string
+  /** User-chosen instance name; blank becomes 未命名 / 未命名_1 … */
+  name?: unknown
+  trigger: InstanceTrigger
+  sourceRef?: WorkflowInstance['sourceRef']
+  workspaceId?: string | null
+  input?: unknown
+  createdBy?: string
+}
+
+/** Build (but do not persist) a fresh idle instance with a frozen definition snapshot. */
+function buildInstance(input: CreateInstanceInput): WorkflowInstance {
+  const id = newInstanceId()
+  const now = new Date().toISOString()
+  const workflowName =
+    (input.workflowName ?? '').trim() ||
+    (typeof input.doc.name === 'string' && input.doc.name.trim() ? input.doc.name.trim() : 'Untitled workflow')
+  const snapshot = cloneDefinitionSnapshot(input.doc)
+  const instance: WorkflowInstance = {
+    id,
+    name: nextInstanceName(input.name),
+    ...(input.workflowId === undefined ? {} : { workflowId: input.workflowId }),
+    workflowName,
+    definitionSnapshot: snapshot,
+    trigger: input.trigger,
+    ...(input.sourceRef === undefined ? {} : { sourceRef: input.sourceRef }),
+    workspaceId: input.workspaceId ?? null,
+    ...(input.input === undefined ? {} : { input: input.input }),
+    createdBy: input.createdBy ?? 'local-user',
+    createdAt: now,
+    updatedAt: now,
+    revision: 1,
+    status: 'idle',
+    currentNodeIds: [],
+    nodeStates: initialNodeStates(snapshot),
+    events: [],
+  }
+  appendEvent(instance, 'instance/created', {
+    data: {
+      trigger: instance.trigger,
+      ...(instance.sourceRef === undefined ? {} : { sourceRef: instance.sourceRef }),
+      ...(instance.workflowId === undefined ? {} : { workflowId: instance.workflowId }),
+      workflowName: instance.workflowName,
+    },
+  })
+  return instance
+}
+
+/**
+ * Advance one instance inside its lock. For the Instance-layer MVP every
+ * existing node kind is automatic: the engine delegates the graph walk to the
+ * existing host executor and maps its per-node results into `nodeStates`. The
+ * review-gate stages extend this with interactive wait states.
+ */
+async function advanceInstanceLocked(ctx: Context, instance: WorkflowInstance): Promise<WorkflowInstance> {
+  if (instance.status === 'running' || instance.status === 'waiting') return instance
+  const doc = instance.definitionSnapshot
+  instance.status = 'running'
+  instance.updatedAt = new Date().toISOString()
+  instance.revision += 1
+
+  // Root/frontier: entry nodes by the existing graph convention (triggers, or all nodes).
+  const rootNodes = doc.nodes.filter(
+    (n) => n.data.kind === 'trigger' || n.data.kind === 'schedule' || n.data.kind === 'listen',
+  )
+  const entryIds = rootNodes.length > 0 ? rootNodes.map((n) => n.id) : doc.nodes.map((n) => n.id)
+  instance.currentNodeIds = entryIds
+  writeInstance(instance)
+
+  const startedMs = Date.now()
+  let record: RunRecord
+  try {
+    record = await runDocumentGraph(ctx, doc, instanceInputString(instance.input))
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    instance.status = 'failed'
+    instance.currentNodeIds = []
+    instance.updatedAt = new Date().toISOString()
+    instance.revision += 1
+    appendEvent(instance, 'instance/failed', { data: { error: message } })
+    writeInstance(instance)
+    pruneInstances()
+    return instance
+  }
+
+  const durationMs = Date.now() - startedMs
+  const runFile = runFileFromRecord(record, doc, runTriggerOf(instance.trigger), durationMs)
+  runFile.instanceId = instance.id
+  if (instance.workflowId !== undefined) runFile.workflowId = instance.workflowId
+  if (instance.sourceRef?.scheduleId !== undefined) runFile.scheduleId = instance.sourceRef.scheduleId
+  if (instance.sourceRef?.listenerNodeId !== undefined) runFile.nodeId = instance.sourceRef.listenerNodeId
+  persistRun(runFile)
+
+  const byId = new Map(record.nodes.map((n) => [n.id, n]))
+  for (const node of doc.nodes) {
+    const prev = instance.nodeStates[node.id] ?? ({ status: 'pending' } as NodeInstanceState)
+    const rec = byId.get(node.id)
+    if (rec === undefined) {
+      const next: NodeInstanceState = { ...prev, status: 'skipped' }
+      delete next.error
+      delete next.lastRunId
+      instance.nodeStates[node.id] = next
+      continue
+    }
+    if (rec.status === 'error') {
+      instance.nodeStates[node.id] = { ...prev, status: 'failed', ...(rec.error === undefined ? {} : { error: rec.error }), lastRunId: runFile.runId }
+      appendEvent(instance, 'node/failed', {
+        nodeId: node.id,
+        data: { kind: rec.kind, error: rec.error ?? '' },
+      })
+    } else {
+      const next: NodeInstanceState = { ...prev, status: 'approved', lastRunId: runFile.runId }
+      delete next.error
+      instance.nodeStates[node.id] = next
+      appendEvent(instance, 'node/completed', {
+        nodeId: node.id,
+        data: { kind: rec.kind, status: rec.status, ms: rec.ms, runId: runFile.runId },
+      })
+    }
+  }
+
+  instance.currentNodeIds = []
+  instance.status = record.status === 'error' ? 'failed' : 'succeeded'
+  instance.updatedAt = new Date().toISOString()
+  instance.revision += 1
+  if (instance.status === 'failed') {
+    appendEvent(instance, 'instance/failed', {
+      data: { error: `${record.failed} node(s) failed`, runId: runFile.runId },
+    })
+  } else {
+    appendEvent(instance, 'instance/succeeded', { data: { runId: runFile.runId } })
+  }
+  writeInstance(instance)
+  pruneInstances()
+  return instance
+}
+
+/** Create + persist one idle instance (never auto-runs; user starts it explicitly). */
+function createInstanceRecord(input: CreateInstanceInput): WorkflowInstance {
+  const instance = buildInstance(input)
+  writeInstance(instance)
+  return instance
+}
+
+/**
+ * Startup recovery: waiting instances stay resumable; an instance left
+ * `running` by a dead host is marked failed (no automatic retry to avoid
+ * duplicated side effects).
+ */
+function recoverInstances(): void {
+  for (const instance of listInstanceRecords()) {
+    if (instance.status !== 'running') continue
+    const message = '宿主重启导致执行中断，请重新发起实例'
+    for (const state of Object.values(instance.nodeStates)) {
+      if (state.status === 'working') {
+        state.status = 'failed'
+        state.error = message
+      }
+    }
+    instance.status = 'failed'
+    instance.currentNodeIds = []
+    instance.updatedAt = new Date().toISOString()
+    instance.revision += 1
+    appendEvent(instance, 'instance/failed', { data: { error: message } })
+    writeInstance(instance)
+  }
+  pruneInstances()
+}
+
+const INSTANCE_BUSINESS_ACTIONS = new Set([
+  'submit-review',
+  'confirm-review',
+  'confirm-blueprint',
+  'provide-resources',
+])
+
+interface InstanceActionOutcome {
+  status: number
+  body: Record<string, unknown>
+}
+
+const IMPORT_NODE_STATUSES = new Set([
+  'pending',
+  'working',
+  'in_review',
+  'changes_requested',
+  'approved',
+  'failed',
+  'skipped',
+])
+const IMPORT_INSTANCE_STATUSES = new Set(['idle', 'waiting', 'succeeded', 'failed', 'cancelled'])
+
+interface ParsedImportData {
+  status: InstanceStatus
+  currentNodeIds: string[]
+  nodeStates: Record<string, NodeInstanceState>
+  events: InstanceEvent[]
+  hasInput: boolean
+  input?: unknown
+}
+
+/** Restore an instance to its just-created runtime state (keeps name/structure/workspace/input). */
+function resetInstanceRuntime(instance: WorkflowInstance): void {
+  instance.status = 'idle'
+  instance.currentNodeIds = []
+  instance.nodeStates = initialNodeStates(instance.definitionSnapshot)
+  const created = instance.events.find((event) => event.type === 'instance/created')
+  instance.events = created
+    ? [{ ...created, seq: 1 }]
+    : [
+        {
+          seq: 1,
+          at: instance.createdAt,
+          type: 'instance/created',
+          data: {
+            trigger: instance.trigger,
+            ...(instance.sourceRef === undefined ? {} : { sourceRef: instance.sourceRef }),
+            ...(instance.workflowId === undefined ? {} : { workflowId: instance.workflowId }),
+            workflowName: instance.workflowName,
+          },
+        },
+      ]
+}
+
+/** Parse and validate an exported instance-data payload. */
+function parseImportData(raw: unknown): { ok: true; data: ParsedImportData } | { ok: false; error: string } {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: '实例数据格式无效' }
+  const source = raw as Record<string, unknown>
+  const status = source.status
+  if (typeof status !== 'string' || !IMPORT_INSTANCE_STATUSES.has(status)) {
+    return { ok: false, error: `实例状态无效（${String(status)}）；running 状态的数据不能直接导入` }
+  }
+  if (!Array.isArray(source.currentNodeIds) || source.currentNodeIds.some((id) => typeof id !== 'string')) {
+    return { ok: false, error: 'currentNodeIds 必须为字符串数组' }
+  }
+  if (source.nodeStates === null || typeof source.nodeStates !== 'object' || Array.isArray(source.nodeStates)) {
+    return { ok: false, error: 'nodeStates 必须为对象' }
+  }
+  const nodeStates: Record<string, NodeInstanceState> = {}
+  for (const [nodeId, value] of Object.entries(source.nodeStates as Record<string, unknown>)) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      return { ok: false, error: `节点状态无效：${nodeId}` }
+    }
+    const state = value as Record<string, unknown>
+    if (typeof state.status !== 'string' || !IMPORT_NODE_STATUSES.has(state.status)) {
+      return { ok: false, error: `节点状态无效：${nodeId}` }
+    }
+    nodeStates[nodeId] = JSON.parse(JSON.stringify(value)) as NodeInstanceState
+  }
+  if (!Array.isArray(source.events)) return { ok: false, error: 'events 必须为数组' }
+  const events: InstanceEvent[] = []
+  for (let index = 0; index < source.events.length; index += 1) {
+    const rawEvent = source.events[index]
+    if (rawEvent === null || typeof rawEvent !== 'object' || Array.isArray(rawEvent)) {
+      return { ok: false, error: '事件格式无效' }
+    }
+    const event = rawEvent as Record<string, unknown>
+    if (typeof event.type !== 'string' || event.type === '') return { ok: false, error: '事件 type 无效' }
+    events.push({
+      seq: index + 1,
+      at: typeof event.at === 'string' ? event.at : new Date().toISOString(),
+      type: event.type,
+      ...(typeof event.nodeId === 'string' ? { nodeId: event.nodeId } : {}),
+      ...(event.data !== null && typeof event.data === 'object' && !Array.isArray(event.data)
+        ? { data: event.data as Record<string, unknown> }
+        : {}),
+    })
+  }
+  const hasInput = 'input' in source
+  return {
+    ok: true,
+    data: {
+      status: status as InstanceStatus,
+      currentNodeIds: source.currentNodeIds as string[],
+      nodeStates,
+      events,
+      hasInput,
+      ...(hasInput ? { input: source.input } : {}),
+    },
+  }
+}
+
+function applyRuntimeData(instance: WorkflowInstance, data: ParsedImportData): void {
+  instance.status = data.status
+  const validIds = new Set(instance.definitionSnapshot.nodes.map((node) => node.id))
+  instance.currentNodeIds = data.currentNodeIds.filter((id) => validIds.has(id))
+  const nodeStates: Record<string, NodeInstanceState> = {}
+  for (const node of instance.definitionSnapshot.nodes) {
+    nodeStates[node.id] = data.nodeStates[node.id] ?? { status: 'pending' }
+  }
+  instance.nodeStates = nodeStates
+  instance.events = data.events
+  if (data.hasInput) instance.input = data.input
+  else delete instance.input
+}
+
+function isWorkflowDocumentLike(value: unknown): value is WorkflowDocument {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const doc = value as { nodes?: unknown; edges?: unknown }
+  return Array.isArray(doc.nodes) && Array.isArray(doc.edges)
+}
+
+/** Import instance structure / data / bundle into one existing instance (overwrite). */
+async function applyInstanceImport(body: {
+  instanceId?: unknown
+  mode?: unknown
+  payload?: unknown
+  expectedRevision?: unknown
+}): Promise<InstanceActionOutcome> {
+  const instanceId = typeof body.instanceId === 'string' ? body.instanceId : ''
+  if (instanceId === '') return { status: 400, body: { error: 'instanceId is required' } }
+  const mode = typeof body.mode === 'string' ? body.mode : ''
+  if (mode !== 'structure' && mode !== 'data' && mode !== 'bundle') {
+    return { status: 400, body: { error: `unknown import mode: ${mode}` } }
+  }
+  return withInstanceLock(instanceId, () => {
+    const instance = readInstance(instanceId)
+    if (instance === undefined) return { status: 404, body: { error: 'instance not found' } }
+    if (typeof body.expectedRevision === 'number' && body.expectedRevision !== instance.revision) {
+      return { status: 409, body: { error: 'revision_conflict', instance } }
+    }
+    if (instance.status === 'running') return { status: 409, body: { error: '实例正在运行，无法导入', instance } }
+    const payload = body.payload
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+      return { status: 400, body: { error: '导入内容不是有效的 JSON 对象' } }
+    }
+    const wrapper = payload as Record<string, unknown>
+    const now = new Date().toISOString()
+
+    if (mode === 'structure') {
+      if (!isWorkflowDocumentLike(payload)) return { status: 400, body: { error: '流程定义文件无效（缺少 nodes/edges）' } }
+      const blank =
+        instance.status === 'idle' && Object.values(instance.nodeStates).every((state) => state.status === 'pending')
+      if (!blank) {
+        return { status: 409, body: { error: '实例已有运行数据，请先重置后再导入流程定义', instance } }
+      }
+      const snapshot = cloneDefinitionSnapshot(payload)
+      instance.definitionSnapshot = snapshot
+      instance.workflowName =
+        typeof snapshot.name === 'string' && snapshot.name.trim() !== '' ? snapshot.name.trim() : instance.workflowName
+      instance.nodeStates = initialNodeStates(snapshot)
+      instance.currentNodeIds = []
+      instance.status = 'idle'
+      const created = instance.events.find((event) => event.type === 'instance/created')
+      instance.events = created ? [{ ...created, seq: 1 }] : []
+      appendEvent(instance, 'instance/structure_imported', { data: { workflowName: instance.workflowName } })
+      instance.updatedAt = now
+      instance.revision += 1
+      writeInstance(instance)
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          instance,
+          structureFingerprint: computeStructureFingerprint(instance.definitionSnapshot),
+        },
+      }
+    }
+
+    let importedData: ParsedImportData
+    let importedStructure: WorkflowDocument | undefined
+    if (mode === 'data') {
+      if (typeof wrapper.structureFingerprint !== 'string' || wrapper.structureFingerprint === '') {
+        return { status: 400, body: { error: '实例数据文件缺少 structureFingerprint' } }
+      }
+      const currentFingerprint = computeStructureFingerprint(instance.definitionSnapshot)
+      if (wrapper.structureFingerprint !== currentFingerprint) {
+        return { status: 409, body: { error: '导入数据与当前实例流程定义不一致，无法导入' } }
+      }
+      const parsed = parseImportData(wrapper.data)
+      if (!parsed.ok) return { status: 400, body: { error: parsed.error } }
+      importedData = parsed.data
+    } else {
+      if (typeof wrapper.structureFingerprint !== 'string' || wrapper.structureFingerprint === '') {
+        return { status: 400, body: { error: '流程定义和数据文件缺少 structureFingerprint' } }
+      }
+      if (!isWorkflowDocumentLike(wrapper.structure)) {
+        return { status: 400, body: { error: '导入文件缺少有效的流程定义' } }
+      }
+      const fingerprint = computeStructureFingerprint(wrapper.structure)
+      if (fingerprint !== wrapper.structureFingerprint) {
+        return { status: 400, body: { error: '导入文件的流程定义指纹不匹配' } }
+      }
+      const parsed = parseImportData(wrapper.data)
+      if (!parsed.ok) return { status: 400, body: { error: parsed.error } }
+      importedStructure = wrapper.structure
+      importedData = parsed.data
+    }
+
+    if (importedStructure !== undefined) {
+      const snapshot = cloneDefinitionSnapshot(importedStructure)
+      instance.definitionSnapshot = snapshot
+      instance.workflowName =
+        typeof snapshot.name === 'string' && snapshot.name.trim() !== '' ? snapshot.name.trim() : instance.workflowName
+    }
+    applyRuntimeData(instance, importedData)
+    appendEvent(instance, 'instance/data_imported', {
+      data: { mode, ...(importedStructure === undefined ? {} : { workflowName: instance.workflowName }) },
+    })
+    instance.updatedAt = now
+    instance.revision += 1
+    writeInstance(instance)
+    pruneInstances()
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        instance,
+        structureFingerprint: computeStructureFingerprint(instance.definitionSnapshot),
+      },
+    }
+  })
+}
+
+/** Apply one generic action under the per-instance lock (idempotent by requestId). */
+async function applyInstanceAction(
+  ctx: Context,
+  body: {
+    instanceId?: unknown
+    nodeId?: unknown
+    action?: unknown
+    expectedRevision?: unknown
+    requestId?: unknown
+    payload?: unknown
+  },
+): Promise<InstanceActionOutcome> {
+  const instanceId = typeof body.instanceId === 'string' ? body.instanceId : ''
+  if (instanceId === '') return { status: 400, body: { error: 'instanceId is required' } }
+  const action = typeof body.action === 'string' ? body.action : ''
+  const requestId = typeof body.requestId === 'string' ? body.requestId : ''
+  return withInstanceLock(instanceId, async () => {
+    const instance = readInstance(instanceId)
+    if (instance === undefined) return { status: 404, body: { error: 'instance not found' } }
+    if (requestId !== '') {
+      const prior = (instance.recentRequests ?? []).find((rec) => rec.requestId === requestId)
+      if (prior !== undefined) return { status: 200, body: prior.result }
+    }
+    if (typeof body.expectedRevision === 'number' && body.expectedRevision !== instance.revision) {
+      return { status: 409, body: { error: 'revision_conflict', instance } }
+    }
+    const remember = (outcome: InstanceActionOutcome): InstanceActionOutcome => {
+      if (requestId !== '') {
+        const list = instance.recentRequests ?? []
+        list.push({ requestId, at: new Date().toISOString(), result: outcome.body })
+        instance.recentRequests = list.slice(-20)
+        try {
+          writeInstance(instance)
+        } catch {
+          /* idempotency bookkeeping is best-effort */
+        }
+      }
+      return outcome
+    }
+    const payload = body.payload && typeof body.payload === 'object' ? (body.payload as Record<string, unknown>) : {}
+
+    if (action === 'run') {
+      if (instance.status === 'running') {
+        return remember({ status: 409, body: { error: '实例正在运行，请等待本次运行结束', instance } })
+      }
+      if (instance.status === 'waiting') {
+        return remember({ status: 409, body: { error: '实例正在等待人工处理，暂不能直接运行', instance } })
+      }
+      // Re-run directly from idle / succeeded / failed / cancelled without requiring a
+      // reset; user-provided input and user-entered node data are left untouched.
+      const advanced = await advanceInstanceLocked(ctx, instance)
+      return remember({ status: 200, body: { ok: true, instance: advanced } })
+    }
+
+    if (action === 'reset') {
+      if (instance.status === 'running') {
+        return remember({ status: 409, body: { error: '实例正在运行，无法重置', instance } })
+      }
+      resetInstanceRuntime(instance)
+      // Reset also clears data the user manually entered (initial input); node-level
+      // user-entered data is cleared via initialNodeStates above.
+      delete instance.input
+      instance.updatedAt = new Date().toISOString()
+      instance.revision += 1
+      writeInstance(instance)
+      return remember({ status: 200, body: { ok: true, instance } })
+    }
+
+    if (action === 'rename') {
+      const raw = typeof payload.name === 'string' ? payload.name.trim() : ''
+      if (raw === '') return remember({ status: 400, body: { error: '实例名称不能为空' } })
+      if (raw.length > 120) return remember({ status: 400, body: { error: '实例名称不能超过 120 个字符' } })
+      if (raw !== instance.name) {
+        instance.name = raw
+        instance.updatedAt = new Date().toISOString()
+        instance.revision += 1
+        appendEvent(instance, 'instance/renamed', { data: { name: raw } })
+        writeInstance(instance)
+      }
+      return remember({ status: 200, body: { ok: true, instance } })
+    }
+
+    if (action === 'delete') {
+      if (instance.status === 'running' || instance.status === 'waiting') {
+        return remember({
+          status: 409,
+          body: { error: '实例正在运行或等待人工处理，无法删除', instance },
+        })
+      }
+      if (!deleteInstanceRecord(instance.id)) {
+        return { status: 500, body: { error: '删除实例失败' } }
+      }
+      return { status: 200, body: { ok: true, deleted: true, instanceId: instance.id } }
+    }
+
+    if (action === 'cancel' || action === 'cancel-instance') {
+      if (isTerminalStatus(instance.status)) {
+        return remember({ status: 409, body: { error: 'instance already terminal', instance } })
+      }
+      const reason = typeof payload.reason === 'string' ? payload.reason : undefined
+      instance.status = 'cancelled'
+      instance.currentNodeIds = []
+      instance.updatedAt = new Date().toISOString()
+      instance.revision += 1
+      appendEvent(instance, 'instance/cancelled', {
+        data: { ...(reason === undefined ? {} : { reason }) },
+      })
+      writeInstance(instance)
+      pruneInstances()
+      return remember({ status: 200, body: { ok: true, instance } })
+    }
+    if (INSTANCE_BUSINESS_ACTIONS.has(action)) {
+      return remember({
+        status: 501,
+        body: { error: `action "${action}" requires the review-gate stage (not implemented yet)` },
+      })
+    }
+    return { status: 400, body: { error: `unknown instance action: ${action}` } }
+  })
+}
+
 /** Find the next fire time of a 5-field cron strictly after `from` (host local time). */
 function nextCronFire(cron: string, from: Date): Date | null {
   const f = cron.trim().split(/\s+/)
@@ -2095,25 +2854,30 @@ function driveSchedules(ctx: Context): void {
         console.info(`[dsh-workflow] schedule "${schedule.name}" has no workflow snapshot; skipping`)
         continue
       }
-      if (schedulesInFlight.has(schedule.id)) {
-        console.info(`[dsh-workflow] schedule "${schedule.name}" is still running; this occurrence is skipped`)
+      const limit =
+        typeof schedule.maxConcurrent === 'number' && Number.isFinite(schedule.maxConcurrent) && schedule.maxConcurrent > 0
+          ? Math.floor(schedule.maxConcurrent)
+          : undefined
+      if (
+        limit !== undefined &&
+        countActiveInstances((i) => i.trigger === 'schedule' && i.sourceRef?.scheduleId === schedule.id) >= limit
+      ) {
+        console.info(`[dsh-workflow] schedule "${schedule.name}" hit maxConcurrent ${limit}; this occurrence is skipped`)
         continue
       }
-      schedulesInFlight.add(schedule.id)
-      void (async () => {
-        const startedAt = Date.now()
-        try {
-          const run = await runDocumentGraph(ctx, doc, schedule.input)
-          run.scheduleId = schedule.id
-          run.name = schedule.name
-          persistRun(runFileFromRecord(run, doc, 'cron', Date.now() - startedAt))
-          console.info(`[dsh-workflow] scheduled run "${schedule.name}" → ${run.status} (${run.failed} failed)`)
-        } catch (error) {
-          console.info(`[dsh-workflow] scheduled run "${schedule.name}" failed: ${String(error)}`)
-        } finally {
-          schedulesInFlight.delete(schedule.id)
-        }
-      })()
+      try {
+        const instance = createInstanceRecord({
+          doc,
+          workflowName: schedule.name,
+          trigger: 'schedule',
+          sourceRef: { scheduleId: schedule.id },
+          workspaceId: doc.executionWorkspaceId ?? null,
+          input: schedule.input ?? '',
+        })
+        console.info(`[dsh-workflow] scheduled instance "${schedule.name}" created (idle): ${instance.id}`)
+      } catch (error) {
+        console.info(`[dsh-workflow] scheduled instance "${schedule.name}" failed: ${String(error)}`)
+      }
     }
     saveSchedules(schedules)
   }
@@ -2155,6 +2919,12 @@ function backfillScheduleAnchors(now = new Date()): void {
 const ROUTES = [
   '/dsh-workflow/run',
   '/dsh-workflow/run-agent',
+  '/dsh-workflow/instances',
+  '/dsh-workflow/instances/list',
+  '/dsh-workflow/instances/detail',
+  '/dsh-workflow/instances/import',
+  '/dsh-workflow/instances/action',
+  '/dsh-workflow/instances/cancel',
   '/dsh-workflow/models',
   '/dsh-workflow/workspaces',
   '/dsh-workflow/runner',
@@ -2215,12 +2985,16 @@ async function runtimeSelfTest(timeoutMs = 15_000): Promise<Record<string, unkno
 /** Which Workspace each runner session belongs to, and its current state. */
 async function runnerReport(ctx: Context): Promise<Record<string, unknown>> {
   const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
-  if (registry === undefined) return { workspaces: [], lastWorkspaceId: null }
+  if (registry === undefined) return { workspaces: [], lastWorkspaceId: null, defaultWorkspaceId: null }
+  const defaultWs = await ensureDefaultWorkspace(ctx)
   const settings = loadSettings()
+  const defaultWorkspaceId = defaultWs?.id ?? settings.defaultWorkspaceId ?? null
   const agents = ctx.get('agents') as AgentsLike | undefined
   const archived = archivedSessionIds()
   return {
     lastWorkspaceId: settings.lastWorkspaceId ?? null,
+    defaultWorkspaceId,
+    defaultWorkspaceDir: defaultWorkspaceDir(),
     bootstrap: lastBootstrap,
     workspaces: registry.list().map((workspace) => {
       const binding = settings.bindings[workspace.id]
@@ -2228,6 +3002,7 @@ async function runnerReport(ctx: Context): Promise<Record<string, unknown>> {
         id: workspace.id,
         title: workspace.title,
         path: workspace.path ?? null,
+        isDefault: workspace.id === defaultWorkspaceId,
         runner:
           binding === undefined
             ? null
@@ -2278,6 +3053,7 @@ async function capabilityReport(ctx: Context): Promise<Record<string, unknown>> 
       llm: llm === undefined ? null : { providers },
     },
     runner: await runnerReport(ctx),
+    instances: instanceStats(),
     selfTest: await runtimeSelfTest(),
   }
 }
@@ -2297,6 +3073,249 @@ export function apply(ctx: Context) {
 
   ctx.effect(() => {
     const disposers: Array<() => void> = []
+
+    // --- workflow instances ---
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/instances',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const body = (await readJsonBody(request, 4 * 1024 * 1024)) as
+              | {
+                  workflowId?: unknown
+                  doc?: unknown
+                  name?: unknown
+                  input?: unknown
+                  workspaceId?: unknown
+                  trigger?: unknown
+                  requestId?: unknown
+                }
+              | undefined
+            let doc: WorkflowDocument | undefined
+            let workflowId: string | undefined
+            if (
+              body?.doc &&
+              typeof body.doc === 'object' &&
+              Array.isArray((body.doc as WorkflowDocument).nodes) &&
+              Array.isArray((body.doc as WorkflowDocument).edges)
+            ) {
+              doc = body.doc as WorkflowDocument
+              workflowId = typeof body.workflowId === 'string' && body.workflowId !== '' ? body.workflowId : undefined
+            } else if (typeof body?.workflowId === 'string' && body.workflowId !== '') {
+              const saved = readWorkflow(body.workflowId)
+              const example = saved === undefined ? readExample(body.workflowId) : undefined
+              doc = saved ?? example
+              workflowId = body.workflowId
+              if (doc === undefined) return sendJson(response, 404, { error: 'workflow not found' })
+            }
+            if (doc === undefined) return sendJson(response, 400, { error: 'workflowId or doc is required' })
+            const requestedTrigger = body?.trigger === 'webhook' ? 'webhook' : 'manual'
+            const requestId = typeof body?.requestId === 'string' && body.requestId !== '' ? body.requestId : undefined
+            const explicitWorkspaceId =
+              typeof body?.workspaceId === 'string' && body.workspaceId !== '' ? body.workspaceId : undefined
+            let workspaceId: string | null
+            if (explicitWorkspaceId !== undefined) {
+              workspaceId = explicitWorkspaceId
+            } else {
+              const defaultWs = await ensureDefaultWorkspace(ctx)
+              workspaceId = defaultWs?.id ?? loadSettings().lastWorkspaceId ?? null
+            }
+            const instance = createInstanceRecord({
+              doc,
+              ...(workflowId === undefined ? {} : { workflowId }),
+              ...(body?.name === undefined ? {} : { name: body.name }),
+              trigger: requestedTrigger,
+              ...(requestId === undefined ? {} : { sourceRef: { requestId } }),
+              workspaceId,
+              ...(body?.input === undefined ? {} : { input: body.input }),
+            })
+            sendJson(response, 200, { ok: true, instanceId: instance.id, instance })
+          } catch (err) {
+            sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/instances/list',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const body = (await readJsonBody(request, 64 * 1024)) as
+              | {
+                  workflowId?: unknown
+                  status?: unknown
+                  trigger?: unknown
+                  search?: unknown
+                  from?: unknown
+                  to?: unknown
+                  limit?: unknown
+                  cursor?: unknown
+                }
+              | undefined
+            const workflowId = typeof body?.workflowId === 'string' && body.workflowId !== '' ? body.workflowId : undefined
+            const statusFilter = Array.isArray(body?.status)
+              ? body.status.filter((s): s is string => typeof s === 'string')
+              : typeof body?.status === 'string' && body.status !== ''
+                ? [body.status]
+                : []
+            const triggerFilter = typeof body?.trigger === 'string' && body.trigger !== '' ? body.trigger : undefined
+            const search = typeof body?.search === 'string' ? body.search.trim().toLowerCase() : ''
+            const fromMs = typeof body?.from === 'string' ? Date.parse(body.from) : Number.NaN
+            const toMs = typeof body?.to === 'string' ? Date.parse(body.to) : Number.NaN
+            const limit = Math.max(1, Math.min(200, Math.floor(Number(body?.limit)) || 50))
+            let cursor: { createdAt: string; id: string } | undefined
+            if (typeof body?.cursor === 'string' && body.cursor !== '') {
+              try {
+                const decoded = JSON.parse(Buffer.from(body.cursor, 'base64url').toString('utf8')) as {
+                  createdAt?: unknown
+                  id?: unknown
+                }
+                if (typeof decoded.createdAt === 'string' && typeof decoded.id === 'string') {
+                  cursor = { createdAt: decoded.createdAt, id: decoded.id }
+                }
+              } catch {
+                cursor = undefined
+              }
+            }
+            const summaries = listInstanceRecords()
+              .filter((inst) => {
+                if (workflowId !== undefined && inst.workflowId !== workflowId) return false
+                if (statusFilter.length > 0 && !statusFilter.includes(inst.status)) return false
+                if (triggerFilter !== undefined && inst.trigger !== triggerFilter) return false
+                if (Number.isFinite(fromMs) || Number.isFinite(toMs)) {
+                  const at = Date.parse(inst.createdAt)
+                  if (Number.isFinite(fromMs) && (!Number.isFinite(at) || at < fromMs)) return false
+                  if (Number.isFinite(toMs) && (!Number.isFinite(at) || at > toMs)) return false
+                }
+                if (search !== '') {
+                  const summary = instanceSummary(inst)
+                  const haystack =
+                    `${summary.name} ${summary.workflowName} ${summary.id} ${summary.currentNodeLabels.join(' ')}`.toLowerCase()
+                  if (!haystack.includes(search)) return false
+                }
+                return true
+              })
+              .map(instanceSummary)
+            const filtered =
+              cursor === undefined
+                ? summaries
+                : summaries.filter(
+                    (s) => s.createdAt < cursor.createdAt || (s.createdAt === cursor.createdAt && s.id < cursor.id),
+                  )
+            const page = filtered.slice(0, limit)
+            const last = page[page.length - 1]
+            const nextCursor =
+              filtered.length > page.length && last !== undefined
+                ? Buffer.from(JSON.stringify({ createdAt: last.createdAt, id: last.id }), 'utf8').toString('base64url')
+                : undefined
+            sendJson(response, 200, { instances: page, ...(nextCursor === undefined ? {} : { nextCursor }) })
+          } catch (err) {
+            sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/instances/detail',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const body = (await readJsonBody(request, 16 * 1024)) as { instanceId?: unknown } | undefined
+            const instanceId = typeof body?.instanceId === 'string' ? body.instanceId : ''
+            const instance = instanceId === '' ? undefined : readInstance(instanceId)
+            if (instance === undefined) return sendJson(response, 404, { error: 'instance not found' })
+            sendJson(response, 200, {
+              instance,
+              structureFingerprint: computeStructureFingerprint(instance.definitionSnapshot),
+            })
+          } catch (err) {
+            sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/instances/import',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const body = (await readJsonBody(request, 8 * 1024 * 1024)) as
+              | { instanceId?: unknown; mode?: unknown; payload?: unknown; expectedRevision?: unknown }
+              | undefined
+            const outcome = await applyInstanceImport(body ?? {})
+            sendJson(response, outcome.status, outcome.body)
+          } catch (err) {
+            sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/instances/action',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const body = (await readJsonBody(request, 128 * 1024)) as Record<string, unknown> | undefined
+            const outcome = await applyInstanceAction(ctx, body ?? {})
+            sendJson(response, outcome.status, outcome.body)
+          } catch (err) {
+            sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/instances/cancel',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const body = (await readJsonBody(request, 16 * 1024)) as
+              | { instanceId?: unknown; expectedRevision?: unknown; requestId?: unknown; reason?: unknown }
+              | undefined
+            const outcome = await applyInstanceAction(ctx, {
+              instanceId: body?.instanceId,
+              action: 'cancel',
+              ...(body?.expectedRevision === undefined ? {} : { expectedRevision: body.expectedRevision }),
+              ...(body?.requestId === undefined ? {} : { requestId: body.requestId }),
+              payload: { ...(typeof body?.reason === 'string' ? { reason: body.reason } : {}) },
+            })
+            sendJson(response, outcome.status, outcome.body)
+          } catch (err) {
+            sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
 
     // --- code route ---
     disposers.push(
@@ -2358,8 +3377,8 @@ export function apply(ctx: Context) {
             const doc = readWorkflow(id)
             if (doc === undefined) return sendJson(response, 404, { error: 'workflow not found' })
             const name = uniqueWorkflowName(body?.name, id)
-            const updatedAt = writeWorkflow(id, { ...doc, name })
-            return sendJson(response, 200, { ok: true, id, name, updatedAt })
+            const { createdAt, updatedAt } = writeWorkflow(id, { ...doc, name })
+            return sendJson(response, 200, { ok: true, id, name, createdAt, updatedAt })
           } catch (err) {
             return sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
           }
@@ -2453,8 +3472,8 @@ export function apply(ctx: Context) {
             const requested = typeof body?.id === 'string' ? body.id : ''
             const id = WORKFLOW_ID_PATTERN.test(requested) ? requested : newWorkflowId()
             const name = uniqueWorkflowName(doc.name, id)
-            const updatedAt = writeWorkflow(id, { ...doc, name })
-            return sendJson(response, 200, { ok: true, id, name, updatedAt })
+            const { createdAt, updatedAt } = writeWorkflow(id, { ...doc, name })
+            return sendJson(response, 200, { ok: true, id, name, createdAt, updatedAt })
           } catch (err) {
             return sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
           }
@@ -2661,6 +3680,9 @@ export function apply(ctx: Context) {
             // boundary, and the run shows up where the user expects it.
             let runner: Awaited<ReturnType<typeof ensureRunner>>
             try {
+              if (typeof body?.workspaceId !== 'string' || body.workspaceId === '') {
+                await ensureDefaultWorkspace(ctx)
+              }
               runner = await ensureRunner(ctx, body?.workspaceId)
             } catch (err) {
               return sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
@@ -2734,6 +3756,9 @@ export function apply(ctx: Context) {
           if (rejection !== undefined) return rejectUntrusted(response, rejection)
           try {
             const body = (await readJsonBody(request, 64 * 1024)) as { workspaceId?: unknown } | undefined
+            if (typeof body?.workspaceId !== 'string' || body.workspaceId === '') {
+              await ensureDefaultWorkspace(ctx)
+            }
             const runner = await ensureRunner(ctx, body?.workspaceId)
             sendJson(response, 200, {
               ok: true,
@@ -2850,7 +3875,7 @@ export function apply(ctx: Context) {
           if (rejection !== undefined) return rejectUntrusted(response, rejection)
           try {
             const body = (await readJsonBody(request, 256 * 1024)) as
-              | { action?: unknown; id?: unknown; name?: unknown; cron?: unknown; input?: unknown; steps?: unknown; doc?: unknown }
+              | { action?: unknown; id?: unknown; name?: unknown; cron?: unknown; input?: unknown; steps?: unknown; doc?: unknown; maxConcurrent?: unknown }
               | undefined
             const schedules = loadSchedules()
             // `clear` stops the task but KEEPS it (status ended) so its run
@@ -2884,23 +3909,25 @@ export function apply(ctx: Context) {
               const sched = schedules.find((s) => s.id === id)
               if (!sched) return sendJson(response, 404, { error: 'schedule not found' })
               if (!sched.doc) return sendJson(response, 400, { error: 'schedule has no workflow snapshot' })
-              // One task runs at a time: a cron occurrence or a second click must
-              // not start a parallel run of the same workflow.
-              if (schedulesInFlight.has(sched.id)) {
-                return sendJson(response, 409, { error: '这个任务正在运行，请等本次结束' })
+              const limit =
+                typeof sched.maxConcurrent === 'number' && Number.isFinite(sched.maxConcurrent) && sched.maxConcurrent > 0
+                  ? Math.floor(sched.maxConcurrent)
+                  : undefined
+              if (
+                limit !== undefined &&
+                countActiveInstances((i) => i.sourceRef?.scheduleId === sched.id) >= limit
+              ) {
+                return sendJson(response, 409, { error: `已达实例并发上限（${limit}），请等待现有实例结束或取消` })
               }
-              schedulesInFlight.add(sched.id)
-              const startedAt = Date.now()
-              try {
-                const run = await runDocumentGraph(ctx, sched.doc, sched.input)
-                run.scheduleId = sched.id
-                run.name = sched.name
-                const file = runFileFromRecord(run, sched.doc, 'manual', Date.now() - startedAt)
-                persistRun(file)
-                return sendJson(response, 200, { ok: true, runId: file.runId, run })
-              } finally {
-                schedulesInFlight.delete(sched.id)
-              }
+              const instance = createInstanceRecord({
+                doc: sched.doc,
+                workflowName: sched.name,
+                trigger: 'manual',
+                sourceRef: { scheduleId: sched.id },
+                workspaceId: sched.doc.executionWorkspaceId ?? null,
+                input: sched.input ?? '',
+              })
+              return sendJson(response, 200, { ok: true, instanceId: instance.id, instance })
             }
             const id = String(body?.id ?? `s-${Date.now().toString(36)}`)
             const cron = String(body?.cron ?? '')
@@ -2911,6 +3938,7 @@ export function apply(ctx: Context) {
               return sendJson(response, 400, { error: 'cron and steps (or doc) are required' })
             }
             const next = schedules.filter((s) => s.id !== id)
+            const maxConcurrentRaw = Number(body?.maxConcurrent)
             const record: ScheduleRecord = {
               id,
               name,
@@ -2919,6 +3947,9 @@ export function apply(ctx: Context) {
               steps,
               doc,
               status: 'active',
+              ...(Number.isFinite(maxConcurrentRaw) && maxConcurrentRaw > 0
+                ? { maxConcurrent: Math.floor(maxConcurrentRaw) }
+                : {}),
             }
             // Anchor the saved task from NOW, not from a leftover value: a re-save
             // with a changed cron must not fire on the old rhythm.
@@ -2969,13 +4000,22 @@ export function apply(ctx: Context) {
           if (rejection !== undefined) return rejectUntrusted(response, rejection)
           try {
             const body = (await readJsonBody(request, 32 * 1024)) as
-              | { workflowKey?: unknown; workflowId?: unknown; nodeId?: unknown; scheduleId?: unknown; limit?: unknown; search?: unknown }
+              | {
+                  workflowKey?: unknown
+                  workflowId?: unknown
+                  nodeId?: unknown
+                  scheduleId?: unknown
+                  instanceId?: unknown
+                  limit?: unknown
+                  search?: unknown
+                }
               | undefined
             const runs = listRuns({
               ...(typeof body?.workflowKey === 'string' ? { workflowKey: body.workflowKey } : {}),
               ...(typeof body?.workflowId === 'string' ? { workflowId: body.workflowId } : {}),
               ...(typeof body?.nodeId === 'string' ? { nodeId: body.nodeId } : {}),
               ...(typeof body?.scheduleId === 'string' ? { scheduleId: body.scheduleId } : {}),
+              ...(typeof body?.instanceId === 'string' ? { instanceId: body.instanceId } : {}),
               ...(typeof body?.limit === 'number' ? { limit: body.limit } : {}),
               ...(typeof body?.search === 'string' ? { search: body.search } : {}),
             })
@@ -3088,6 +4128,19 @@ export function apply(ctx: Context) {
         },
       }),
     )
+
+    // Ensure the plugin's default workspace exists and is registered so it
+    // shows in the DSH conversation sidebar and is the AppShell default.
+    void ensureDefaultWorkspace(ctx)
+
+    // Recover interrupted instances and prune stale terminal ones BEFORE any
+    // trigger starts new instances (otherwise a freshly created running
+    // instance would be mistaken for a crashed one).
+    try {
+      recoverInstances()
+    } catch {
+      /* broken instance files must never block activation */
+    }
 
     // Give pre-anchor records a future anchor, then deliver anything already
     // overdue (the host may have been stopped across occurrences) and arm.

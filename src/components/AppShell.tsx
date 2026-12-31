@@ -1,0 +1,141 @@
+/**
+ * Application shell: top bar (product name, global workspace selector, help),
+ * left navigation (工作流 / 实例 / 自动化 / 预设) and the active page.
+ *
+ * Still mounted from the single DSH sidebar entry. Navigation state lives in
+ * `store/app.ts` and persists across panel reloads.
+ *
+ * @module components/AppShell
+ */
+import { useEffect, useState } from 'react'
+import { useCanvasStore } from '../store/canvas.js'
+import { useWorkspaceStore } from '../store/workspaces.js'
+import { useAppStore, type PrimaryView } from '../store/app.js'
+import { Canvas } from './Canvas.js'
+import { WorkflowListView } from './WorkflowListView.js'
+import { InstanceListView } from './InstanceListView.js'
+import { InstanceDetailView } from './InstanceDetailView.js'
+import { AutomationView } from './AutomationView.js'
+import { HelpDoc } from './HelpDoc.js'
+import { WorkspacePicker } from './WorkspacePicker.js'
+import { loadWorkflowFile } from './WorkflowLibrary.js'
+
+const NAV_ITEMS: Array<{ key: PrimaryView; label: string; icon: string }> = [
+  { key: 'workflows', label: '工作流', icon: '▤' },
+  { key: 'instances', label: '实例', icon: '▷' },
+  { key: 'automation', label: '自动化', icon: '⏱' },
+  { key: 'presets', label: '预设', icon: '⚙' },
+]
+
+export function AppShell({ onExit }: { onExit?: () => void }) {
+  const view = useAppStore((s) => s.view)
+  const workflowPane = useAppStore((s) => s.workflowPane)
+  const instanceId = useAppStore((s) => s.instanceId)
+  const navCollapsed = useAppStore((s) => s.navCollapsed)
+  const setNavCollapsed = useAppStore((s) => s.setNavCollapsed)
+  const openWorkflowList = useAppStore((s) => s.openWorkflowList)
+  const setView = useAppStore((s) => s.setView)
+  const openInstance = useAppStore((s) => s.openInstance)
+
+  const executionWorkspaceId = useCanvasStore((s) => s.executionWorkspaceId)
+  const setExecutionWorkspace = useCanvasStore((s) => s.setExecutionWorkspace)
+  const workspaces = useWorkspaceStore((s) => s.options)
+  const workspaceError = useWorkspaceStore((s) => s.error)
+  const fetchWorkspaces = useWorkspaceStore((s) => s.fetchWorkspaces)
+  const [showHelp, setShowHelp] = useState(false)
+
+  // Workspaces are where Agent nodes / sessions execute. The plugin-owned
+  // default workspace (created/registered on the host) is selected by default.
+  useEffect(() => {
+    void fetchWorkspaces()
+  }, [fetchWorkspaces])
+
+  // Restore the last opened designer workflow after a reload.
+  useEffect(() => {
+    const app = useAppStore.getState()
+    if (app.view !== 'workflows' || app.workflowPane !== 'designer' || app.workflowId === null) return
+    if (useCanvasStore.getState().workflowId === app.workflowId) return
+    void loadWorkflowFile(app.workflowId).catch(() => {
+      useAppStore.getState().openWorkflowList()
+    })
+  }, [])
+
+  const clickNav = (key: PrimaryView): void => {
+    if (key === 'workflows') openWorkflowList()
+    else if (key === 'instances') openInstance(null)
+    else setView(key)
+  }
+
+  return (
+    <div className="wf-shell wf-app">
+      <header className="wf-appbar">
+        <div className="wf-appbar__brand">
+          <span className="wf-appbar__label">默认全局工作区</span>
+        </div>
+        <div className="wf-appbar__center">
+          <WorkspacePicker
+            options={workspaces}
+            value={executionWorkspaceId}
+            error={workspaceError}
+            onChange={setExecutionWorkspace}
+          />
+        </div>
+        <div className="wf-appbar__actions">
+          <button className="wf-help-btn" onClick={() => setShowHelp(true)} title="使用文档" aria-label="使用文档">
+            ?
+          </button>
+        </div>
+      </header>
+
+      <div className="wf-appbody">
+        <nav className={navCollapsed ? 'wf-appnav wf-appnav--collapsed' : 'wf-appnav'} aria-label="主导航">
+          <button
+            className="wf-appnav__toggle"
+            onClick={() => setNavCollapsed(!navCollapsed)}
+            title={navCollapsed ? '展开导航' : '折叠导航'}
+            aria-label="折叠导航"
+          >
+            {navCollapsed ? '»' : '«'}
+          </button>
+          {NAV_ITEMS.map((item) => (
+            <button
+              key={item.key}
+              className={view === item.key ? 'wf-appnav__item wf-appnav__item--active' : 'wf-appnav__item'}
+              onClick={() => clickNav(item.key)}
+              title={item.label}
+            >
+              <span className="wf-appnav__icon" aria-hidden="true">
+                {item.icon}
+              </span>
+              {!navCollapsed && <span className="wf-appnav__label">{item.label}</span>}
+            </button>
+          ))}
+        </nav>
+
+        <main className="wf-appmain">
+          {view === 'workflows' &&
+            (workflowPane === 'designer' ? (
+              <Canvas onExitNodeMode={onExit} />
+            ) : (
+              <WorkflowListView />
+            ))}
+          {view === 'instances' && (instanceId !== null ? <InstanceDetailView /> : <InstanceListView />)}
+          {view === 'automation' && <AutomationView />}
+          {view === 'presets' && (
+            <div className="wf-apppage">
+              <div className="wf-apppage__head">
+                <div>
+                  <h1 className="wf-apppage__title">预设与模板</h1>
+                  <div className="wf-apppage__sub">预设、模板库与默认项管理将在后续阶段提供</div>
+                </div>
+              </div>
+              <div className="wf-appempty">当前阶段暂未开放预设编辑</div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {showHelp && <HelpDoc onClose={() => setShowHelp(false)} />}
+    </div>
+  )
+}

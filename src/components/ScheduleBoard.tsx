@@ -15,6 +15,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCanvasStore, type StoredRun } from '../store/canvas.js'
+import { useAppStore } from '../store/app.js'
 import { overlayHost } from './overlayHost.js'
 
 type Schedule = {
@@ -38,6 +39,7 @@ type RunMeta = {
   workflowName: string
   workflowKey: string
   scheduleId?: string
+  instanceId?: string
   trigger: 'manual' | 'cron' | 'listen'
   startedAt: string
   durationMs: number
@@ -118,7 +120,7 @@ function nodeOutputText(output: unknown): string {
   }
 }
 
-export function ScheduleBoard({ onClose }: { onClose: () => void }) {
+export function ScheduleBoard({ onClose, embedded = false }: { onClose?: () => void; embedded?: boolean }) {
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [runs, setRuns] = useState<RunMeta[]>([])
   const [view, setView] = useState<'tasks' | 'listeners'>('tasks')
@@ -129,7 +131,7 @@ export function ScheduleBoard({ onClose }: { onClose: () => void }) {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [detail, setDetail] = useState<StoredRun | null>(null)
   const [busy, setBusy] = useState(false)
-  /** Task whose "run once" request is still pending, so its button can say so. */
+  /** Task whose "create instance" request is still pending, so its button can say so. */
   const [runningId, setRunningId] = useState<string | null>(null)
   const [error, setError] = useState('')
 
@@ -285,11 +287,16 @@ export function ScheduleBoard({ onClose }: { onClose: () => void }) {
   /** Load this run's graph + per-node results onto the canvas, read-only. */
   const replay = (run: StoredRun): void => {
     useCanvasStore.getState().showRun(run)
-    onClose()
+    if (embedded) useAppStore.getState().openDesigner(useCanvasStore.getState().workflowId ?? null)
+    else onClose?.()
   }
 
-  return createPortal(
-    <div className="wf-schedule-board" role="dialog" aria-label="定时 / 监听">
+  const content = (
+    <div
+      className={embedded ? 'wf-schedule-board wf-schedule-board--embedded' : 'wf-schedule-board'}
+      role={embedded ? undefined : 'dialog'}
+      aria-label="定时 / 监听"
+    >
       <div className="wf-board__head">
         <div className="wf-board__title">
           <button
@@ -306,9 +313,11 @@ export function ScheduleBoard({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <div className="wf-board__headActions">
-          <button className="wf-schedule-board__close" onClick={onClose} aria-label="关闭">
-            ✕
-          </button>
+          {!embedded && onClose !== undefined && (
+            <button className="wf-schedule-board__close" onClick={onClose} aria-label="关闭">
+              ✕
+            </button>
+          )}
         </div>
       </div>
 
@@ -420,7 +429,6 @@ export function ScheduleBoard({ onClose }: { onClose: () => void }) {
                                 {run.nodeCount} 节点{run.failed > 0 ? ` · ${run.failed} 失败` : ''}
                               </span>
                               <span className="wf-runRow__ms">{seconds(run.durationMs)}</span>
-                              <span className="wf-runRow__open">查看结果 →</span>
                             </button>
                           ))}
                           <div className="wf-task__noRuns">最近事件（{logs.events.length}）</div>
@@ -495,10 +503,10 @@ export function ScheduleBoard({ onClose }: { onClose: () => void }) {
                       className="wf-btn"
                       onClick={() => void runTask(schedule)}
                       disabled={busy || running}
-                      title={running ? '正在运行，本次结束前不能再次运行' : '用已保存的快照运行一次'}
+                      title={running ? '正在创建实例…' : '按已保存的快照创建实例（创建后需在实例画布手动运行）'}
                       aria-busy={running}
                     >
-                      {running ? '运行中…' : '运行一次'}
+                      {running ? '创建中…' : '创建实例'}
                     </button>
                     <button className="wf-btn" onClick={() => setExpanded(open ? null : schedule.id)} aria-expanded={open}>
                       {open ? '收起详情' : '详情'}
@@ -552,7 +560,6 @@ export function ScheduleBoard({ onClose }: { onClose: () => void }) {
                             {run.nodeCount} 节点{run.failed > 0 ? ` · ${run.failed} 失败` : ''}
                           </span>
                           <span className="wf-runRow__ms">{seconds(run.durationMs)}</span>
-                          <span className="wf-runRow__open">查看结果 →</span>
                         </button>
                       ))}
                     </div>
@@ -563,9 +570,9 @@ export function ScheduleBoard({ onClose }: { onClose: () => void }) {
           </div>
         </>
       )}
-    </div>,
-    overlayHost(),
+    </div>
   )
+  return embedded ? content : createPortal(content, overlayHost())
 }
 
 /** One stored run: its per-node results, its output, and a replay entry. */
@@ -596,6 +603,14 @@ function RunDetailView({
             {when(run.startedAt)} · {run.trigger === 'cron' ? '定时触发' : '手动触发'} · {seconds(run.durationMs)}
           </div>
         </div>
+        {run.instanceId !== undefined && (
+          <button
+            className="wf-btn"
+            onClick={() => useAppStore.getState().openInstance(run.instanceId ?? null)}
+          >
+            打开实例
+          </button>
+        )}
         <button className="wf-btn wf-btn--primary" onClick={onReplay} disabled={run.doc === null}>
           在画布回放
         </button>

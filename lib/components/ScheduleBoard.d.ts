@@ -11,6 +11,7 @@
  *
  * @module components/ScheduleBoard
  */
-export declare function ScheduleBoard({ onClose }: {
-    onClose: () => void;
-}): import("react").ReactPortal;
+export declare function ScheduleBoard({ onClose, embedded }: {
+    onClose?: () => void;
+    embedded?: boolean;
+}): import("react").JSX.Element;

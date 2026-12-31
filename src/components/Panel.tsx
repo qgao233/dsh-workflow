@@ -16,7 +16,7 @@
  */
 
 import { useEffect, useSyncExternalStore } from 'react'
-import { Canvas } from './Canvas.js'
+import { AppShell } from './AppShell.js'
 import { getColorScheme, reportTheme, subscribeColorScheme } from '../hostTheme.js'
 
 /** Props the client half supplies; the shell owns the rest of the panel's cell. */
@@ -40,7 +40,7 @@ export function Panel({ onExit }: PanelProps) {
     // editor, scheduled-task board, guide): it bounds them to this page instead
     // of the whole application window. See components/overlayHost.ts.
     <div className="wf-panel" data-theme={scheme} data-wf-overlay-host="">
-      <Canvas onExitNodeMode={onExit} />
+      <AppShell onExit={onExit} />
     </div>
   )
 }

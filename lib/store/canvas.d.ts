@@ -27,6 +27,7 @@ export interface StoredRunNode {
 }
 export interface StoredRun {
     runId: string;
+    instanceId?: string;
     workflowName: string;
     trigger: 'manual' | 'cron';
     startedAt: string;
@@ -73,6 +74,10 @@ type CanvasState = {
      * so. `null` means "editing the live workflow".
      */
     viewingRun: ViewingRun | null;
+    /** Incremented whenever the node set is replaced (open/new/import/replay/restore); triggers auto fitView. */
+    fitViewNonce: number;
+    /** Local trial/debug run marker; trial runs never create instances or run records. */
+    trialRunAt: string | null;
     /**
      * The editing buffer, parked while a stored run is replayed. `exitRunView`
      * puts it back, so looking at an old run can never cost the user the graph
@@ -108,6 +113,9 @@ type CanvasState = {
     showRun: (run: StoredRun) => void;
     /** Leave replay and return to the live editing buffer. */
     exitRunView: () => void;
+    setTrialRunAt: (at: string | null) => void;
+    /** Leave trial/debug mode and clear local node results. */
+    clearTrialRun: () => void;
     /** Export the current canvas as a DSH workflow spec. */
     exportDocument: () => WorkflowDocument;
     /** Build the ordered step list stored beside the document for a schedule. */

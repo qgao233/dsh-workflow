@@ -25,6 +25,7 @@ export interface StoredRunNode {
 }
 export interface StoredRun {
   runId: string
+  instanceId?: string
   workflowName: string
   trigger: 'manual' | 'cron'
   startedAt: string
@@ -87,6 +88,10 @@ type CanvasState = {
    * so. `null` means "editing the live workflow".
    */
   viewingRun: ViewingRun | null
+  /** Incremented whenever the node set is replaced (open/new/import/replay/restore); triggers auto fitView. */
+  fitViewNonce: number
+  /** Local trial/debug run marker; trial runs never create instances or run records. */
+  trialRunAt: string | null
   /**
    * The editing buffer, parked while a stored run is replayed. `exitRunView`
    * puts it back, so looking at an old run can never cost the user the graph
@@ -120,6 +125,9 @@ type CanvasState = {
   showRun: (run: StoredRun) => void
   /** Leave replay and return to the live editing buffer. */
   exitRunView: () => void
+  setTrialRunAt: (at: string | null) => void
+  /** Leave trial/debug mode and clear local node results. */
+  clearTrialRun: () => void
   /** Export the current canvas as a DSH workflow spec. */
   exportDocument: () => WorkflowDocument
   /** Build the ordered step list stored beside the document for a schedule. */
@@ -142,6 +150,8 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   executionWorkspaceId: null,
   executionWorkspaceTitle: null,
   viewingRun: null,
+  fitViewNonce: 0,
+  trialRunAt: null,
   bufferBeforeRunView: null,
 
   onNodesChange: (changes) =>
@@ -250,8 +260,18 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
           startedAt: run.startedAt,
           status: run.status,
         },
+        fitViewNonce: state.fitViewNonce + 1,
       }
     }),
+  setTrialRunAt: (at) => set({ trialRunAt: at }),
+  clearTrialRun: () =>
+    set((state) => ({
+      trialRunAt: null,
+      activeEdgeIds: [],
+      nodes: state.nodes.map((node) =>
+        node.data.lastRun === undefined ? node : { ...node, data: { ...node.data, lastRun: undefined } },
+      ),
+    })),
   exitRunView: () =>
     set((state) => {
       const buffer = state.bufferBeforeRunView
@@ -262,6 +282,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         workflowName: buffer.workflowName,
         executionWorkspaceId: buffer.executionWorkspaceId,
         executionWorkspaceTitle: buffer.executionWorkspaceTitle,
+        fitViewNonce: state.fitViewNonce + 1,
         activeEdgeIds: [],
         selectedId: null,
         selectedEdgeId: null,
@@ -277,7 +298,13 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       name: state.workflowName,
       ...(state.executionWorkspaceId === null ? {} : { executionWorkspaceId: state.executionWorkspaceId }),
       ...(state.executionWorkspaceTitle === null ? {} : { executionWorkspaceTitle: state.executionWorkspaceTitle }),
-      nodes: state.nodes,
+      // Trial/debug results are local-only UI state; never persist them into the definition.
+      nodes: state.nodes.map((node) => {
+        if (node.data.lastRun === undefined) return node
+        const data = { ...node.data }
+        delete data.lastRun
+        return { ...node, data }
+      }),
       edges: state.edges,
     }
   },
@@ -285,18 +312,21 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   toSteps: () => toStepList(get().exportDocument()),
 
   importDocument: (doc, workflowId) =>
-    set({
+    set((state) => ({
       nodes: doc.nodes,
       edges: doc.edges,
       activeEdgeIds: [],
       workflowName: doc.name,
       workflowId: workflowId ?? null,
-      executionWorkspaceId: doc.executionWorkspaceId ?? null,
-      executionWorkspaceTitle: doc.executionWorkspaceTitle ?? null,
-    }),
+      // Opening a workflow (or built-in example) without a saved workspace must
+      // not clear the global selection; keep the current/default workspace.
+      executionWorkspaceId: state.executionWorkspaceId ?? doc.executionWorkspaceId ?? null,
+      executionWorkspaceTitle: state.executionWorkspaceTitle ?? doc.executionWorkspaceTitle ?? null,
+      fitViewNonce: state.fitViewNonce + 1,
+    })),
 
   newWorkflow: () =>
-    set({
+    set((state) => ({
       nodes: freshWorkflowNodes(),
       edges: [],
       activeEdgeIds: [],
@@ -306,5 +336,6 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       workflowId: null,
       viewingRun: null,
       bufferBeforeRunView: null,
-    }),
+      fitViewNonce: state.fitViewNonce + 1,
+    })),
 }))

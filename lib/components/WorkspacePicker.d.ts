@@ -15,6 +15,7 @@ export interface WorkspaceOption {
     id: string;
     title: string;
     path: string | null;
+    isDefault?: boolean;
     runner: {
         sessionId: string;
         title: string;

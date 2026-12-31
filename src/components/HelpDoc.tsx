@@ -97,14 +97,15 @@ export function HelpDoc({ onClose }: { onClose: () => void }) {
           <table className="wf-helpdoc__table">
             <THead cols={['位置', '控件', '作用']} />
             <tbody>
-              <tr><td>侧栏</td><td>DSH 工作流</td><td>打开画布页；再点会话即回到对话</td></tr>
-              <tr><td>顶栏左</td><td>工作流名 / 执行工作区</td><td>重命名；选择 Agent 节点在哪个工作区里执行</td></tr>
-              <tr><td>顶栏右</td><td>📖 使用文档</td><td>本文档</td></tr>
-              <tr><td>顶栏右</td><td>新建 / 保存 / 另存为 / 导入 / 导出</td><td>新建空白画布；存到 <code>workflows/</code>；另存为一份新工作流；导入或导出单个 <code>.workflow.json</code></td></tr>
-              <tr><td>顶栏右</td><td>定时/监听</td><td>定时任务板与监听板</td></tr>
-              <tr><td>顶栏右</td><td>▶ 运行 / 退出 DSH 工作流</td><td>手动跑一遍；回到对话</td></tr>
+              <tr><td>侧栏</td><td>DSH 工作流</td><td>打开主面板（工作流 / 实例 / 自动化 / 预设）；再点会话即回到对话</td></tr>
+              <tr><td>顶栏</td><td>执行工作区 / 使用文档</td><td>全局默认工作区；本文档</td></tr>
+              <tr><td>工作流列表</td><td>新建 / 导入 / 打开 / 重命名 / 删除 / 复制</td><td>管理已保存工作流与只读内置示例</td></tr>
+              <tr><td>设计器顶栏</td><td>← 工作流列表 / 工作流名 / 工作区 / 新建 / 保存 / 另存为 / 导入 / 导出</td><td>返回列表；重命名；存到 <code>workflows/</code>；导出单个 <code>.workflow.json</code></td></tr>
+              <tr><td>设计器顶栏右</td><td>▶ 试运行 / ＋ 创建实例</td><td>试运行不创建实例也不写运行记录；创建实例生成一条未运行实例</td></tr>
               <tr><td>画布左下</td><td>➕ 添加节点 / 📂 工作流</td><td>节点面板；工作流库（可点、可拖到画布）</td></tr>
               <tr><td>画布右侧</td><td>检查器</td><td>选中节点后在这里改属性</td></tr>
+              <tr><td>实例页</td><td>实例列表 / 实例画布</td><td>实例名称可改、工作区只读；创建后为未运行，点运行才执行；支持导入/导出（流程定义/实例数据/流程定义和数据）与重置</td></tr>
+              <tr><td>自动化页</td><td>定时与监听 / 旧运行记录</td><td>定时任务板、监听板与历史 runs 只读查看</td></tr>
             </tbody>
           </table>
           <p>

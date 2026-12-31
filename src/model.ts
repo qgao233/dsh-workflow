@@ -84,6 +84,8 @@ export type WorkflowNodeData = {
   minIntervalMs?: string
   /** kind === 'listen': remembered user intent for restoring on host start. */
   enabled?: boolean
+  /** kind === 'listen': optional cap on concurrent active instances for this listener (empty = unlimited). */
+  maxConcurrent?: string
   /** Code language (kind === 'code'). Python only; the field is kept for
    *  document compatibility and older canvases are re-run as Python. */
   language?: string
