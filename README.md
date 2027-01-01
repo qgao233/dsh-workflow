@@ -171,6 +171,16 @@ npm run build     # TypeScript 检查 + 客户端打包 + Demo 构建
 
 内置示例是 `examples/*.json`（工作流文档），改完直接生效，不需要重新生成代码；新增示例只需加一个 JSON 文件。`lib/` 为构建产物，随源码一起提交。
 
+### 发布（维护者）
+
+发布由 git tag 触发 GitHub Actions（`.github/workflows/release.yml`）：
+
+1. 把 `package.json` 的 `version` 更新为新版本（如 `0.1.1`），需要时同步 `src/index.ts` 的 `BUILD_REVISION`，`pnpm build` 后提交；
+2. 打附注标签并推送：`git tag -a v0.1.1 -m "v0.1.1"` 与 `git push origin main v0.1.1`；
+3. 工作流会校验标签与 `package.json` 版本一致、安装依赖并构建，然后 `npm publish --access public --provenance` 并创建同名 GitHub Release。
+
+仓库需在 GitHub Secrets 中配置 `NPM_TOKEN`（对 `@qgao233/dsh-workflow` 有发布权限的 npm token）。
+
 ## 许可证
 
 本项目基于 [MIT License](./LICENSE) 开源。

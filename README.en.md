@@ -171,6 +171,16 @@ npm run build     # TypeScript checks + client bundle + demo build
 
 Built-in examples are plain workflow documents in `examples/*.json`: editing one is live with no regeneration, and adding an example means adding a JSON file. `lib/` holds build output and is committed together with the source.
 
+### Releasing (maintainers)
+
+Releases are driven by git tags through GitHub Actions (`.github/workflows/release.yml`):
+
+1. bump `version` in `package.json` (e.g. `0.1.1`) and `BUILD_REVISION` in `src/index.ts` when the host half changed, run `pnpm build`, commit;
+2. create and push an annotated tag: `git tag -a v0.1.1 -m "v0.1.1"` and `git push origin main v0.1.1`;
+3. the workflow checks that the tag matches `package.json`, installs, builds, runs `npm publish --access public --provenance`, and creates the GitHub Release.
+
+The repository needs an `NPM_TOKEN` secret with publish rights for `@qgao233/dsh-workflow`.
+
 ## License
 
 Released under the [MIT License](./LICENSE).
