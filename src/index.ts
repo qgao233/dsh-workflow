@@ -61,7 +61,7 @@ export const inject = ['webServer'] as const
  * so a stale module generation (a host that has not reloaded the plugin yet)
  * is visible in the report instead of being guessed at.
  */
-const BUILD_REVISION = '2026-12-31.13'
+const BUILD_REVISION = '2027-01-01.1'
 
 /**
  * Wall-clock ceiling for one script node. The per-node `timeout` (seconds)

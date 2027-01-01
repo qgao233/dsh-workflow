@@ -1,6 +1,6 @@
 {
   "name": "@qgao233/dsh-workflow",
-  "version": "0.2.0",
+  "version": "0.1.0",
   "description": "Visual workflow canvas for DSH: orchestrate sub-agents, ESM JS scripts, condition branches, loops, schedules and listeners as a node graph, with workflow definitions, instances and run history.",
   "icon": "icon.svg",
   "type": "module",
