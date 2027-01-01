@@ -173,13 +173,13 @@ Built-in examples are plain workflow documents in `examples/*.json`: editing one
 
 ### Releasing (maintainers)
 
-Releases are driven by git tags through GitHub Actions (`.github/workflows/release.yml`):
+Releases are driven by git tags through GitHub Actions (`.github/workflows/release.yml`) and published with npm Trusted Publishing (OIDC); no npm token is stored in the repository.
 
 1. bump `version` in `package.json` (e.g. `0.1.1`) and `BUILD_REVISION` in `src/index.ts` when the host half changed, run `pnpm build`, commit;
 2. create and push an annotated tag: `git tag -a v0.1.1 -m "v0.1.1"` and `git push origin main v0.1.1`;
-3. the workflow checks that the tag matches `package.json`, installs, builds, runs `npm publish --access public --provenance`, and creates the GitHub Release.
+3. the workflow checks the npm CLI version and that the tag matches `package.json`, installs and builds, runs `npm publish` (OIDC, provenance is attached automatically), and creates the GitHub Release.
 
-The repository needs an `NPM_TOKEN` secret with publish rights for `@qgao233/dsh-workflow`.
+Prerequisite: on the npm package page, Settings → Trusted publishing, add a GitHub Actions trusted publisher (Organization or user `qgao233`, Repository `dsh-workflow`, Workflow filename `release.yml`, Environment left empty, Allow npm publish enabled). A trusted publisher attaches to an existing package, so the first version is published once manually by a maintainer to create the package record; from then on OIDC publishes take over.
 
 ## License
 

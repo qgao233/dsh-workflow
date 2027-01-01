@@ -81,6 +81,9 @@
       ]
     }
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/qgao233/dsh-workflow.git"

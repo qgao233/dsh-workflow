@@ -173,13 +173,13 @@ npm run build     # TypeScript 检查 + 客户端打包 + Demo 构建
 
 ### 发布（维护者）
 
-发布由 git tag 触发 GitHub Actions（`.github/workflows/release.yml`）：
+发布由 git tag 触发 GitHub Actions（`.github/workflows/release.yml`），通过 npm Trusted Publishing（OIDC）发布，仓库中不保存任何 npm token。
 
 1. 把 `package.json` 的 `version` 更新为新版本（如 `0.1.1`），需要时同步 `src/index.ts` 的 `BUILD_REVISION`，`pnpm build` 后提交；
 2. 打附注标签并推送：`git tag -a v0.1.1 -m "v0.1.1"` 与 `git push origin main v0.1.1`；
-3. 工作流会校验标签与 `package.json` 版本一致、安装依赖并构建，然后 `npm publish --access public --provenance` 并创建同名 GitHub Release。
+3. 工作流会校验 npm CLI 版本与 tag / `package.json` 版本一致，安装依赖并构建，然后执行 `npm publish`（OIDC，自动带 provenance），并创建同名 GitHub Release。
 
-仓库需在 GitHub Secrets 中配置 `NPM_TOKEN`（对 `@qgao233/dsh-workflow` 有发布权限的 npm token）。
+前置配置：在 npm 包页面 Settings → Trusted publishing 添加 GitHub Actions 信任发布者（Organization or user `qgao233`、Repository `dsh-workflow`、Workflow filename `release.yml`、Environment 留空、勾选 Allow npm publish）。信任配置挂在已存在的包上，因此首个版本需由维护者本地手动发布一次以创建包记录，之后才能配置并改用 OIDC。
 
 ## 许可证
 
