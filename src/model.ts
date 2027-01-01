@@ -9,6 +9,7 @@
  */
 
 import type { Node, Edge } from '@xyflow/react'
+import type { BlueprintResourceDef } from './reviewCatalog.js'
 
 /** Node kinds the canvas understands. */
 export type WorkflowNodeType =
@@ -20,7 +21,9 @@ export type WorkflowNodeType =
   | 'switch' // value branch: routes to a matching case source handle (or "default")
   | 'loop' // repeat a body over an array or N times (iterate / done / back)
   | 'while' // repeat a body while a condition holds (iterate / done / back)
-  | 'code' // run a Python program on the DSH host (stdout becomes the node value)
+  | 'code' // run an ESM JS program on the DSH host (stdout becomes the node value)
+  | 'chat' // interactive workbench node backed by workspace conversations + node blueprint
+  | 'review' // quality gate: agent pre-review + human confirmation, pass or revise
   | 'output' // terminal result
   | 'note' // a free annotation (no connection handles)
 
@@ -108,6 +111,27 @@ export type WorkflowNodeData = {
   /** Persisted expanded node card size (canvas display only). */
   cardWidth?: number
   cardHeight?: number
+  /** Review-gate: scene of a chat node (default software-engineering). */
+  scene?: string
+  /** Review-gate: agent preset id (chat / review); defaults to developer-mode. */
+  presetId?: string
+  /** Review-gate: overrides of the preset's overridable defaults (chat / review). */
+  presetOverrides?: Record<string, unknown>
+  /** Review-gate: optional stage key referencing the preset stage catalog. */
+  stageKey?: string
+  /** Review node: enable the structured criteria/resources config form. */
+  useStructuredConfig?: boolean
+  /** Review node: structured review criteria (all default true when enabled). */
+  criteria?: {
+    correctness?: boolean
+    tests?: boolean
+    deployability?: boolean
+    blueprintConformance?: boolean
+  }
+  /** Review node: required configuration/resource list (structured mode). */
+  resources?: BlueprintResourceDef[]
+  /** Review node: explicit revert target (upstream chat node id); empty = nearest upstream chat. */
+  revertTargetNodeId?: string | null
 }
 
 /** A canvas node with our typed data payload. */
@@ -145,6 +169,8 @@ export const NODE_SIZE: Record<WorkflowNodeType, { width: number; height: number
   loop: { width: 132, height: 132 },
   while: { width: 132, height: 132 },
   code: { width: 124, height: 124 },
+  chat: { width: 264, height: 240 },
+  review: { width: 264, height: 240 },
   output: { width: 124, height: 124 },
   note: { width: 168, height: 120 },
 }

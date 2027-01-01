@@ -89,8 +89,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** Only review-gate kinds carry these fields; ordinary nodes never show them. */
-function ChatSections({ state }: { state: NodeInstanceState | undefined }) {
+/** Review-gate workbench sections, shown only for chat / review nodes. */
+function ChatSections({ state, nodeId, onAction, busyAction }: { state: NodeInstanceState | undefined; nodeId: string; onAction?: (action: string, payload?: Record<string, unknown>) => Promise<boolean>; busyAction?: string }) {
+  const call = (action: string, payload: Record<string, unknown> = {}): void => {
+    void onAction?.(action, { ...payload, nodeId })
+  }
+  const blueprint = state?.blueprint as
+    | { revision?: number; status?: string; source?: string; templateId?: string; ends?: Array<{ id?: string; role?: string; framework?: string }>; activatedAt?: string; confirmedAt?: string; messageRef?: string; changeNote?: string }
+    | undefined
+  const canSubmit = state?.status === 'working' || state?.status === 'changes_requested'
   return (
     <>
       <Section title={tr("会话")}>
@@ -98,17 +105,56 @@ function ChatSections({ state }: { state: NodeInstanceState | undefined }) {
           <ul className="wf-workbench__list">
             {state.conversations.map((conv) => (
               <li key={conv.sessionId}>
-                {conv.title} · {conv.presetId} · {conv.sessionId}
+                <div>
+                  {conv.title} · {conv.presetId} · {conv.sessionId}
+                  {state.activeConversationId === conv.sessionId ? ' · ' + tr("当前") : ''}
+                </div>
+                <div className="wf-btnrow">
+                  <button className="wf-btn wf-btn--xs" disabled={busyAction !== ''} onClick={() => call('select-conversation', { sessionId: conv.sessionId })}>
+                    {tr("设为当前")}</button>
+                  <button
+                    className="wf-btn wf-btn--xs"
+                    disabled={busyAction !== ''}
+                    onClick={() => call('update-conversation', { sessionId: conv.sessionId, includeInSummary: conv.includeInSummary === false })}
+                  >
+                    {conv.includeInSummary === false ? tr("参与汇总") : tr("仅记录")}</button>
+                </div>
               </li>
             ))}
           </ul>
         ) : (
           <div className="wf-muted">{tr("尚无绑定会话")}</div>
         )}
+        <button className="wf-btn wf-btn--xs" disabled={busyAction === 'add-conversation'} onClick={() => call('add-conversation', {})}>
+          {tr("新建会话")}</button>
+        <button
+          className="wf-btn wf-btn--xs"
+          disabled={!canSubmit || busyAction === 'submit-review'}
+          onClick={() => call('submit-review', {})}
+        >
+          {tr("提交评审")}</button>
       </Section>
       <Section title={tr("蓝图")}>
-        {state?.blueprint !== undefined ? (
-          <pre className="wf-json">{JSON.stringify(state.blueprint, null, 2)}</pre>
+        {blueprint !== undefined && blueprint !== null ? (
+          <div className="wf-readout">
+            <div>revision {String(blueprint.revision ?? '—')} · {String(blueprint.status ?? '')}{blueprint.templateId !== undefined ? ` · ${blueprint.templateId}` : ''}{blueprint.source !== undefined ? ` · ${blueprint.source}` : ''}</div>
+            {Array.isArray(blueprint.ends) && (
+              <ul className="wf-workbench__list">
+                {blueprint.ends.map((end, index) => (
+                  <li key={`${end.id ?? index}`}>{end.role} · {end.framework}</li>
+                ))}
+              </ul>
+            )}
+            {blueprint.changeNote !== undefined && blueprint.changeNote !== '' && <div className="wf-muted">{blueprint.changeNote}</div>}
+            {blueprint.status === 'pending_confirmation' && (
+              <div className="wf-btnrow">
+                <button className="wf-btn wf-btn--xs" disabled={busyAction === 'confirm-blueprint'} onClick={() => call('confirm-blueprint', { decision: 'confirm' })}>
+                  {tr("确认蓝图")}</button>
+                <button className="wf-btn wf-btn--xs" disabled={busyAction === 'confirm-blueprint'} onClick={() => call('confirm-blueprint', { decision: 'request-changes' })}>
+                  {tr("要求修改")}</button>
+              </div>
+            )}
+          </div>
         ) : (
           <div className="wf-muted">{tr("尚无蓝图数据")}</div>
         )}
@@ -122,22 +168,78 @@ function ChatSections({ state }: { state: NodeInstanceState | undefined }) {
   )
 }
 
-function ReviewSections({ state }: { state: NodeInstanceState | undefined }) {
+function ReviewSections({ state, nodeId, onAction, busyAction }: { state: NodeInstanceState | undefined; nodeId: string; onAction?: (action: string, payload?: Record<string, unknown>) => Promise<boolean>; busyAction?: string }) {
+  const [comment, setComment] = useState('')
+  const call = (action: string, payload: Record<string, unknown> = {}): void => {
+    void onAction?.(action, { ...payload, nodeId })
+  }
+  const pre = state?.preReview as
+    | { verdict?: string; summary?: string; issues?: Array<{ severity?: string; category?: string; detail?: string; suggestion?: string }>; missingResources?: string[]; error?: string }
+    | undefined
+  const confirmation = state?.confirmation as { verdict?: string; confirmedAt?: string; comment?: string } | undefined
+  const rounds = (state?.rounds ?? []) as Array<{ round?: number; verdict?: string; targetNodeId?: string; timestamp?: string }>
+  const canConfirm = state?.status === 'in_review' && pre !== undefined && pre.error === undefined
   return (
     <>
       <Section title={tr("预审结果")}>
-        {state?.preReview !== undefined ? (
-          <pre className="wf-json">{JSON.stringify(state.preReview, null, 2)}</pre>
+        {pre !== undefined ? (
+          <div className="wf-readout">
+            {pre.error !== undefined ? (
+              <div>预审失败：{pre.error}</div>
+            ) : (
+              <>
+                <div>{String(pre.verdict ?? '')} · {String(pre.summary ?? '')}</div>
+                {Array.isArray(pre.issues) && pre.issues.length > 0 && (
+                  <ul className="wf-workbench__list">
+                    {pre.issues.map((issue, index) => (
+                      <li key={index}>[{issue.severity}] {issue.category}: {issue.detail}{issue.suggestion !== undefined ? `（${issue.suggestion}）` : ''}</li>
+                    ))}
+                  </ul>
+                )}
+                {Array.isArray(pre.missingResources) && pre.missingResources.length > 0 && (
+                  <div>{tr("缺失资源")}：{pre.missingResources.join(', ')}</div>
+                )}
+              </>
+            )}
+          </div>
         ) : (
           <div className="wf-muted">{tr("尚无预审结果")}</div>
         )}
+        <button className="wf-btn wf-btn--xs" disabled={busyAction === 'run-pre-review'} onClick={() => call('run-pre-review', {})}>
+          {tr("重新预审")}</button>
       </Section>
       <Section title={tr("人确认")}>
-        {state?.confirmation !== undefined ? (
-          <pre className="wf-json">{JSON.stringify(state.confirmation, null, 2)}</pre>
-        ) : (
-          <div className="wf-muted">{tr("尚无人确认记录")}</div>
+        {confirmation !== undefined && confirmation !== null && (
+          <div className="wf-readout">
+            {String(confirmation.verdict ?? '')} · {String(confirmation.confirmedAt ?? '')}{confirmation.comment !== undefined ? ` · ${confirmation.comment}` : ''}
+          </div>
         )}
+        <input
+          className="wf-input"
+          value={comment}
+          placeholder={tr("确认意见（可选）")}
+          onChange={(e) => setComment(e.target.value)}
+        />
+        <div className="wf-btnrow">
+          <button
+            className="wf-btn wf-btn--xs"
+            disabled={!canConfirm || busyAction === 'confirm-review'}
+            onClick={() => {
+              call('confirm-review', { verdict: 'pass', comment: comment.trim() })
+              setComment('')
+            }}
+          >
+            {tr("通过")}</button>
+          <button
+            className="wf-btn wf-btn--xs"
+            disabled={!canConfirm || busyAction === 'confirm-review'}
+            onClick={() => {
+              call('confirm-review', { verdict: 'revise', comment: comment.trim() })
+              setComment('')
+            }}
+          >
+            {tr("打回")}</button>
+        </div>
       </Section>
       <Section title={tr("资源要求")}>
         {state?.resourceValues !== undefined || state?.resourceMissing !== undefined ? (
@@ -149,8 +251,15 @@ function ReviewSections({ state }: { state: NodeInstanceState | undefined }) {
         )}
       </Section>
       <Section title={tr("评审轮次")}>
-        {state?.rounds !== undefined && state.rounds.length > 0 ? (
-          <pre className="wf-json">{JSON.stringify(state.rounds, null, 2)}</pre>
+        {rounds.length > 0 ? (
+          <ol className="wf-timeline">
+            {rounds.map((round, index) => (
+              <li key={index} className="wf-timeline__row">
+                <span className="wf-timeline__type">#{String(round.round ?? index + 1)} {String(round.verdict ?? '')}</span>
+                <span className="wf-timeline__time">{String(round.targetNodeId ?? '')} {String(round.timestamp ?? '')}</span>
+              </li>
+            ))}
+          </ol>
         ) : (
           <div className="wf-muted">{tr("尚无评审轮次")}</div>
         )}
@@ -163,9 +272,11 @@ export interface InstanceNodeInspectorProps {
   node: WorkflowNode
   state: NodeInstanceState | undefined
   events: InstanceEvent[]
+  busyAction?: string
+  onAction?: (action: string, payload?: Record<string, unknown>) => Promise<boolean>
 }
 
-export function InstanceNodeInspector({ node, state, events }: InstanceNodeInspectorProps) {
+export function InstanceNodeInspector({ node, state, events, busyAction, onAction }: InstanceNodeInspectorProps) {
   const d = node.data
   const kind = String(d.kind ?? '')
   const [runNode, setRunNode] = useState<RunFileNode | null>(null)
@@ -314,7 +425,7 @@ export function InstanceNodeInspector({ node, state, events }: InstanceNodeInspe
         <>
           {'systemPrompt' in raw && <ReadonlyField label="system prompt" value={raw.systemPrompt} mono />}
           {'presetId' in raw && <ReadonlyField label={tr("预设")} value={raw.presetId} />}
-          <ChatSections state={state} />
+          <ChatSections state={state} nodeId={node.id} onAction={onAction} busyAction={busyAction} />
         </>
       )}
 
@@ -325,7 +436,7 @@ export function InstanceNodeInspector({ node, state, events }: InstanceNodeInspe
           {'revertTargetNodeId' in raw && (
             <ReadonlyField label={tr("打回目标节点")} value={raw.revertTargetNodeId} />
           )}
-          <ReviewSections state={state} />
+          <ReviewSections state={state} nodeId={node.id} onAction={onAction} busyAction={busyAction} />
         </>
       )}
 

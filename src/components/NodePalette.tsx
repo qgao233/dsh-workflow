@@ -30,6 +30,8 @@ const GROUPS: Array<{ get group(): string; items: Item[] }> = [
     get group() { return tr("处理") },
     items: [
       { kind: 'agent', get label() { return tr("子智能体") }, color: 'var(--wf-kind-agent)' },
+      { kind: 'chat', get label() { return tr("对话") }, color: 'var(--wf-kind-agent)' },
+      { kind: 'review', get label() { return tr("审批") }, color: 'var(--wf-kind-code)' },
       { kind: 'code', get label() { return tr("脚本") }, color: 'var(--wf-kind-code)' },
       { kind: 'output', get label() { return tr("输出") }, color: 'var(--wf-kind-output)' },
     ],

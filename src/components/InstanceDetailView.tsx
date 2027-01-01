@@ -133,7 +133,7 @@ export function InstanceDetailView() {
   }
 
   const callAction = async (
-    action: 'run' | 'reset' | 'rename' | 'cancel' | 'delete',
+    action: string,
     payload: Record<string, unknown> = {},
     busyKey = action,
   ): Promise<boolean> => {
@@ -148,6 +148,7 @@ export function InstanceDetailView() {
           instanceId: instance.id,
           action,
           expectedRevision: instance.revision,
+          ...(typeof payload.nodeId === 'string' ? { nodeId: payload.nodeId } : {}),
           payload,
         }),
       })
@@ -544,7 +545,13 @@ export function InstanceDetailView() {
           nodesCollapsed={nodeCardsCollapsed}
         />
         {selectedNode !== undefined && (
-          <InstanceNodeInspector node={selectedNode} state={selectedState} events={instance.events} />
+          <InstanceNodeInspector
+            node={selectedNode}
+            state={selectedState}
+            events={instance.events}
+            busyAction={busyAction}
+            onAction={(action, payload) => callAction(action, payload ?? {}, action)}
+          />
         )}
       </div>
 

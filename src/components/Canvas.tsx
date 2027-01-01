@@ -28,6 +28,8 @@ const DEFAULT_LABELS: Record<string, string> = {
   get listen() { return tr("监听") },
   get agent() { return tr("子智能体") },
   get code() { return tr("脚本") },
+  get chat() { return tr("对话") },
+  get review() { return tr("审批") },
   get output() { return tr("输出") },
   if: 'If',
   switch: 'Switch',

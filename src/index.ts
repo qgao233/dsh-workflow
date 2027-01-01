@@ -30,7 +30,25 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { WorkflowDocument, WorkflowEdge, WorkflowNode, WorkflowNodeData } from './model.js'
 import { isExampleId, listExamples, readExample } from './examples.js'
-import { isReviewToolHandlerInstalled } from './reviewRuntime.js'
+import { isReviewToolHandlerInstalled, setReviewToolHandler } from './reviewRuntime.js'
+import {
+  buildFeedbackText,
+  buildPreReviewPrompt,
+  normalizeProvidedResources,
+  parseReviewResult,
+  presetById,
+  presetIdForNode,
+  resolvePreset,
+  resolveRevertTargetNodeId,
+  reviewRequiredResources,
+  upstreamChatCandidates,
+  validateBlueprintInput,
+  type BlueprintResourceDef,
+  type EffectivePresetConfig,
+  type ProjectBlueprint,
+  type ReviewIssue,
+  type ReviewResult,
+} from './review.js'
 import {
   appendEvent,
   cloneDefinitionSnapshot,
@@ -49,6 +67,7 @@ import {
   withInstanceLock,
   writeInstance,
   type InstanceEvent,
+  type InstanceConversation,
   type InstanceStatus,
   type InstanceTrigger,
   type NodeInstanceState,
@@ -62,7 +81,7 @@ export const inject = ['webServer'] as const
  * so a stale module generation (a host that has not reloaded the plugin yet)
  * is visible in the report instead of being guessed at.
  */
-const BUILD_REVISION = '2027-01-01.3'
+const BUILD_REVISION = '2027-01-01.4'
 
 /**
  * Wall-clock ceiling for one script node. The per-node `timeout` (seconds)
@@ -170,7 +189,7 @@ interface SessionsLike {
  * sidebar; `list` reports the rows a user can currently see.
  */
 interface SessionControllerLike {
-  create(request: { workspaceId?: string; cwd?: string; sessionId?: string }): Promise<{
+  create(request: { workspaceId?: string; cwd?: string; sessionId?: string; agentPreset?: string }): Promise<{
     sessionId: string
     agentPreset?: string
   }>
@@ -2628,6 +2647,7 @@ async function advanceInstanceLocked(ctx: Context, instance: WorkflowInstance): 
   const doc = instance.definitionSnapshot
   const runtimeNodes = doc.nodes.filter(isInstanceRuntimeNode)
   if (runtimeNodes.length > 0) return startInstanceRuntimeLocked(ctx, instance, runtimeNodes)
+  if (doc.nodes.some(isReviewGateNode)) return startReviewGateLocked(ctx, instance)
   instance.status = 'running'
   instance.updatedAt = new Date().toISOString()
   instance.revision += 1
@@ -2988,6 +3008,359 @@ async function applyInstanceImport(body: {
 }
 
 /** Apply one generic action under the per-instance lock (idempotent by requestId). */
+/* ------------------------------ review-gate engine ------------------------------ */
+
+const REVIEW_ACTIVE_STATUSES = new Set(['working', 'in_review', 'changes_requested'])
+
+function isReviewGateNode(node: WorkflowNode): boolean {
+  const kind = node.data?.kind
+  return kind === 'chat' || kind === 'review'
+}
+
+function planNodeById(instance: WorkflowInstance, nodeId: string): WorkflowNode | undefined {
+  return instance.definitionSnapshot.nodes.find((node) => node.id === nodeId)
+}
+
+function nodeStateOf(instance: WorkflowInstance, nodeId: string): NodeInstanceState {
+  return instance.nodeStates[nodeId] ?? { status: 'pending' }
+}
+
+function patchNodeState(instance: WorkflowInstance, nodeId: string, patch: Partial<NodeInstanceState>): NodeInstanceState {
+  const next: NodeInstanceState = { ...nodeStateOf(instance, nodeId), ...patch }
+  instance.nodeStates[nodeId] = next
+  return next
+}
+
+/** Nearest reachable upstream chat node of a review node. */
+function upstreamChatFor(instance: WorkflowInstance, reviewNodeId: string): WorkflowNode | undefined {
+  const doc = instance.definitionSnapshot
+  const candidates = upstreamChatCandidates(
+    {
+      nodes: doc.nodes.map((node) => ({ id: node.id, data: { kind: node.data?.kind, label: node.data?.label } })),
+      edges: doc.edges.map((edge) => ({ source: edge.source, target: edge.target, sourceHandle: edge.sourceHandle ?? undefined })),
+    },
+    reviewNodeId,
+  )
+  const first = candidates[0]
+  return first === undefined ? undefined : planNodeById(instance, first.id)
+}
+
+/** Latest frozen blueprint of a chat node (falls back to history when a new draft is pending). */
+function frozenBlueprintOf(instance: WorkflowInstance, chatNodeId: string | undefined): ProjectBlueprint | undefined {
+  if (chatNodeId === undefined) return undefined
+  const state = nodeStateOf(instance, chatNodeId)
+  const current = state.blueprint as ProjectBlueprint | undefined
+  if (current !== undefined && current !== null && current.status === 'frozen') return current
+  const history = (state.blueprintHistory ?? []) as ProjectBlueprint[]
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const item = history[index]
+    if (item !== undefined && item.status === 'frozen') return item
+  }
+  return undefined
+}
+
+function reviewResourceDefs(instance: WorkflowInstance, reviewNode: WorkflowNode): BlueprintResourceDef[] {
+  const upstream = upstreamChatFor(instance, reviewNode.id)
+  return reviewRequiredResources({ data: reviewNode.data }, frozenBlueprintOf(instance, upstream?.id))
+}
+
+function resourceMissingOf(defs: BlueprintResourceDef[], values: Record<string, string> | undefined): string[] {
+  return defs
+    .filter((def) => def.required === true)
+    .filter((def) => {
+      const value = values?.[def.key]
+      return value === undefined || value.trim() === '' || value === 'secretRef:'
+    })
+    .map((def) => def.key)
+}
+
+/** Collect the upstream summary / blueprint a review node judges. */
+function reviewInputsFor(instance: WorkflowInstance, reviewNodeId: string): { blueprint?: ProjectBlueprint; summary: string; artifact?: string } {
+  const upstream = upstreamChatFor(instance, reviewNodeId)
+  const upstreamState = upstream === undefined ? undefined : nodeStateOf(instance, upstream.id)
+  const blueprint = frozenBlueprintOf(instance, upstream?.id)
+  const lines: string[] = []
+  if (upstream !== undefined) lines.push(`上游节点：${upstream.data?.label ?? upstream.id}（对话）`)
+  const current = upstreamState?.blueprint as ProjectBlueprint | undefined
+  if (current !== undefined && current !== null) lines.push(`上游蓝图状态：${current.status}，revision ${current.revision}`)
+  if (blueprint !== undefined) {
+    lines.push(`已确认蓝图：revision ${blueprint.revision}，${blueprint.ends.map((end) => `${end.role}:${end.framework}`).join('；')}`)
+  } else {
+    lines.push('上游暂无已确认蓝图。')
+  }
+  const conversations = (upstreamState?.conversations ?? []).filter((conv) => conv.includeInSummary !== false)
+  if (conversations.length > 0) lines.push(`参与汇总的会话：${conversations.map((conv) => conv.title || conv.sessionId).join('、')}`)
+  if (upstreamState?.feedback !== undefined && upstreamState.feedback.trim() !== '') {
+    lines.push(`上一轮返工反馈：${upstreamState.feedback.trim()}`)
+  }
+  return {
+    ...(blueprint === undefined ? {} : { blueprint }),
+    summary: lines.join('\n'),
+    ...(upstreamState?.feedback === undefined ? {} : { artifact: upstreamState.feedback }),
+  }
+}
+
+/** Walk nodes reachable from `start`; returns review node ids that need a pre-review. */
+function activateGateNodes(instance: WorkflowInstance, start: WorkflowNode[]): string[] {
+  const doc = instance.definitionSnapshot
+  const byId = new Map(doc.nodes.map((node) => [node.id, node]))
+  const outgoing = new Map<string, string[]>()
+  for (const edge of doc.edges) {
+    const list = outgoing.get(edge.source) ?? []
+    list.push(edge.target)
+    outgoing.set(edge.source, list)
+  }
+  const queue = [...start]
+  const visited = new Set<string>()
+  const reviewIds: string[] = []
+  while (queue.length > 0) {
+    const node = queue.shift()
+    if (node === undefined || visited.has(node.id)) continue
+    visited.add(node.id)
+    const kind = node.data?.kind ?? ''
+    if (kind === 'note') continue
+    if (kind === 'chat') {
+      const prev = nodeStateOf(instance, node.id)
+      const next = patchNodeState(instance, node.id, { status: prev.status === 'changes_requested' ? 'changes_requested' : 'working' })
+      delete next.error
+      appendEvent(instance, 'node/activated', { nodeId: node.id, data: { kind: 'chat' } })
+      continue
+    }
+    if (kind === 'review') {
+      const next = patchNodeState(instance, node.id, { status: 'in_review' })
+      delete next.error
+      delete next.preReview
+      reviewIds.push(node.id)
+      appendEvent(instance, 'node/activated', { nodeId: node.id, data: { kind: 'review' } })
+      continue
+    }
+    if (kind === 'trigger' || kind === 'schedule' || kind === 'listen' || kind === 'output') {
+      patchNodeState(instance, node.id, { status: 'approved' })
+      appendEvent(instance, 'node/completed', { nodeId: node.id, data: { kind } })
+      for (const target of outgoing.get(node.id) ?? []) {
+        const nextNode = byId.get(target)
+        if (nextNode !== undefined) queue.push(nextNode)
+      }
+      continue
+    }
+    patchNodeState(instance, node.id, { status: 'failed', error: `review-gate 流程暂不支持自动节点：${kind || 'unknown'}` })
+    appendEvent(instance, 'node/failed', { nodeId: node.id, data: { kind, error: 'unsupported-in-review-gate' } })
+  }
+  return reviewIds
+}
+
+function refreshGateInstanceStatus(instance: WorkflowInstance): void {
+  const active: string[] = []
+  const failed: string[] = []
+  for (const node of instance.definitionSnapshot.nodes) {
+    const status = nodeStateOf(instance, node.id).status
+    if (REVIEW_ACTIVE_STATUSES.has(status)) active.push(node.id)
+    if (status === 'failed') failed.push(node.id)
+  }
+  instance.currentNodeIds = active
+  instance.updatedAt = new Date().toISOString()
+  if (active.length > 0) {
+    instance.status = 'waiting'
+    return
+  }
+  if (failed.length > 0) {
+    if (instance.status !== 'failed') {
+      instance.status = 'failed'
+      appendEvent(instance, 'instance/failed', { data: { error: `${failed.length} node(s) failed`, nodes: failed } })
+    }
+    return
+  }
+  if (instance.status !== 'succeeded') {
+    instance.status = 'succeeded'
+    appendEvent(instance, 'instance/succeeded', { data: {} })
+  }
+}
+
+function queueReviewPreReview(ctx: Context, instanceId: string, nodeId: string): void {
+  setTimeout(() => {
+    void runReviewPreReview(ctx, instanceId, nodeId).catch((error: unknown) => {
+      console.warn(`[dsh-workflow] pre-review failed: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }, 0)
+}
+
+async function startReviewGateLocked(ctx: Context, instance: WorkflowInstance): Promise<WorkflowInstance> {
+  const doc = instance.definitionSnapshot
+  instance.status = 'running'
+  instance.nodeStates = initialNodeStates(doc)
+  instance.currentNodeIds = []
+  instance.updatedAt = new Date().toISOString()
+  instance.revision += 1
+  appendEvent(instance, 'instance/runtime_started', { data: { mode: 'review-gate' } })
+  const hasIncoming = new Set(doc.edges.map((edge) => edge.target))
+  let entries = doc.nodes.filter((node) => !hasIncoming.has(node.id))
+  if (entries.length === 0) entries = doc.nodes.slice(0, 1)
+  const reviewIds = activateGateNodes(instance, entries)
+  refreshGateInstanceStatus(instance)
+  writeInstance(instance)
+  pruneInstances()
+  for (const id of reviewIds) queueReviewPreReview(ctx, instance.id, id)
+  return instance
+}
+
+async function runReviewPreReview(ctx: Context, instanceId: string, nodeId: string): Promise<void> {
+  const snapshot = await withInstanceLock(instanceId, () => {
+    const instance = readInstance(instanceId)
+    if (instance === undefined) return undefined
+    const node = planNodeById(instance, nodeId)
+    if (node === undefined || node.data?.kind !== 'review') return undefined
+    const state = nodeStateOf(instance, nodeId)
+    if (state.status !== 'in_review') return undefined
+    const inputs = reviewInputsFor(instance, nodeId)
+    const defs = reviewResourceDefs(instance, node)
+    const missing = resourceMissingOf(defs, state.resourceValues)
+    const prompt = buildPreReviewPrompt({
+      nodePrompt: typeof node.data.prompt === 'string' ? node.data.prompt : '',
+      ...(node.data.useStructuredConfig === true && node.data.criteria !== undefined ? { structuredCriteria: node.data.criteria as Record<string, boolean> } : {}),
+      ...(defs.length > 0 ? { resources: defs } : {}),
+      resourceValues: state.resourceValues ?? {},
+      ...(missing.length > 0 ? { missingResources: missing } : {}),
+      upstreamSummary: inputs.summary,
+      ...(inputs.artifact === undefined ? {} : { upstreamArtifact: inputs.artifact }),
+      blueprint: inputs.blueprint ?? null,
+    })
+    const retries = Number(node.data.retries ?? 0)
+    const retryDelayMs = Number(node.data.retryDelayMs ?? 0)
+    return {
+      prompt,
+      label: node.data.label ?? nodeId,
+      model: node.data.model,
+      timeout: node.data.timeout,
+      retries: Number.isFinite(retries) ? Math.max(0, Math.min(5, Math.floor(retries))) : 0,
+      retryDelayMs: Number.isFinite(retryDelayMs) ? Math.max(0, Math.min(10_000, Math.floor(retryDelayMs))) : 0,
+      workspaceId: instance.workspaceId ?? instance.definitionSnapshot.executionWorkspaceId ?? null,
+    }
+  })
+  if (snapshot === undefined) return
+
+  let result: ReviewResult | undefined
+  let lastError = ''
+  const agents = ctx.get('agents') as AgentsLike | undefined
+  const subagents = ctx.get('subagents') as SubagentsLike | undefined
+  for (let attempt = 0; attempt <= snapshot.retries; attempt += 1) {
+    if (attempt > 0 && snapshot.retryDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, snapshot.retryDelayMs))
+    }
+    try {
+      if (agents === undefined || subagents === undefined) throw new Error('agent/subagent services unavailable on this host')
+      const runner = await ensureRunner(ctx, snapshot.workspaceId)
+      const ts = makeTimeoutSignal(snapshot.timeout)
+      let out: { output: string; error?: string }
+      try {
+        out = await delegateToSubagent(subagents, runner.agent, snapshot.prompt, `workflow-review:${snapshot.label}`, parseAgentOptions(snapshot.model), ts.signal)
+      } finally {
+        ts.clear()
+      }
+      lastError = ts.isTimeout() ? '预审运行超时' : (out.error ?? '')
+      if (lastError !== '') throw new Error(lastError)
+      const parsed = parseReviewResult(out.output)
+      if (!parsed.ok) throw new Error(parsed.error)
+      result = parsed.result
+      lastError = ''
+      break
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  await withInstanceLock(instanceId, () => {
+    const instance = readInstance(instanceId)
+    if (instance === undefined) return
+    const node = planNodeById(instance, nodeId)
+    if (node === undefined) return
+    const state = nodeStateOf(instance, nodeId)
+    if (state.status !== 'in_review' && state.status !== 'failed') return
+    const now = new Date().toISOString()
+    if (result !== undefined) {
+      patchNodeState(instance, nodeId, { status: 'in_review', preReview: { ...result, at: now } })
+      appendEvent(instance, 'review/pre_reviewed', {
+        nodeId,
+        data: {
+          verdict: result.verdict,
+          summary: result.summary,
+          issueCount: result.issues.length,
+          ...(result.blueprintRevision === undefined ? {} : { blueprintRevision: result.blueprintRevision }),
+        },
+      })
+    } else {
+      const message = lastError || '预审失败'
+      patchNodeState(instance, nodeId, { status: 'failed', error: message, preReview: { error: message, at: now } })
+      appendEvent(instance, 'node/failed', { nodeId, data: { kind: 'review', error: message } })
+    }
+    refreshGateInstanceStatus(instance)
+    instance.revision += 1
+    writeInstance(instance)
+  })
+}
+
+/** Move a chat/review node's success downstream (called before the instance is written). */
+function activateGateSuccessors(ctx: Context, instance: WorkflowInstance, sourceNodeId: string): void {
+  const doc = instance.definitionSnapshot
+  const byId = new Map(doc.nodes.map((node) => [node.id, node]))
+  const next: WorkflowNode[] = []
+  for (const edge of doc.edges) {
+    if (edge.source !== sourceNodeId) continue
+    const target = byId.get(edge.target)
+    if (target !== undefined) next.push(target)
+  }
+  const reviewIds = activateGateNodes(instance, next)
+  refreshGateInstanceStatus(instance)
+  for (const id of reviewIds) queueReviewPreReview(ctx, instance.id, id)
+}
+
+/** Best-effort delivery of review feedback into the target chat node's sessions. */
+function queueFeedbackInjection(ctx: Context, instanceId: string, targetNodeId: string, feedback: string): void {
+  setTimeout(() => {
+    void injectFeedbackToTarget(ctx, instanceId, targetNodeId, feedback).catch(() => undefined)
+  }, 0)
+}
+
+async function injectFeedbackToTarget(ctx: Context, instanceId: string, targetNodeId: string, feedback: string): Promise<void> {
+  const snapshot = await withInstanceLock(instanceId, () => {
+    const instance = readInstance(instanceId)
+    if (instance === undefined) return undefined
+    const state = nodeStateOf(instance, targetNodeId)
+    const sessions = (state.conversations ?? [])
+      .filter((conv) => conv.includeInSummary !== false)
+      .map((conv) => conv.sessionId)
+    const active = state.activeConversationId ?? undefined
+    return { sessions: active !== undefined && sessions.includes(active) ? [active, ...sessions.filter((s) => s !== active)] : sessions }
+  })
+  if (snapshot === undefined || snapshot.sessions.length === 0) return
+  const controller = ctx.get('sessionController') as SessionControllerLike | undefined
+  if (typeof controller?.prompt !== 'function') return
+  let delivered = 0
+  for (const sessionId of snapshot.sessions) {
+    try {
+      await controller.prompt(
+        {
+          requestId: `dsh-workflow-feedback-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          sessionId,
+          mode: 'queue',
+          content: [{ type: 'text', text: feedback }],
+        },
+        AbortSignal.timeout(120_000),
+      )
+      delivered += 1
+    } catch {
+      /* best-effort: a missing session is recorded by the caller's round data */
+    }
+  }
+  await withInstanceLock(instanceId, () => {
+    const instance = readInstance(instanceId)
+    if (instance === undefined) return
+    appendEvent(instance, 'feedback/delivered', { nodeId: targetNodeId, data: { delivered, total: snapshot.sessions.length } })
+    instance.updatedAt = new Date().toISOString()
+    instance.revision += 1
+    writeInstance(instance)
+  })
+}
+
 async function applyInstanceAction(
   ctx: Context,
   body: {
@@ -3124,11 +3497,306 @@ async function applyInstanceAction(
       pruneInstances()
       return remember({ status: 200, body: { ok: true, instance } })
     }
-    if (INSTANCE_BUSINESS_ACTIONS.has(action)) {
-      return remember({
-        status: 501,
-        body: { error: `action "${action}" requires the review-gate stage (not implemented yet)` },
+    if (action === 'run-pre-review') {
+      const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined || node.data?.kind !== 'review') {
+        return remember({ status: 400, body: { error: 'nodeId 必须是审批节点', instance } })
+      }
+      const next = patchNodeState(instance, nodeId, { status: 'in_review' })
+      delete next.error
+      delete next.preReview
+      instance.status = 'waiting'
+      instance.currentNodeIds = Array.from(new Set([...instance.currentNodeIds, nodeId]))
+      instance.updatedAt = new Date().toISOString()
+      instance.revision += 1
+      appendEvent(instance, 'review/requested', { nodeId, data: {} })
+      writeInstance(instance)
+      queueReviewPreReview(ctx, instance.id, nodeId)
+      return remember({ status: 200, body: { ok: true, instance } })
+    }
+
+    if (action === 'submit-review') {
+      const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined || node.data?.kind !== 'chat') {
+        return remember({ status: 400, body: { error: 'nodeId 必须是对话节点', instance } })
+      }
+      const state = nodeStateOf(instance, nodeId)
+      if (state.status !== 'working' && state.status !== 'changes_requested') {
+        return remember({ status: 409, body: { error: `当前节点状态（${state.status}）不能提交评审`, instance } })
+      }
+      const requested = Array.isArray(payload.summarySessionIds)
+        ? payload.summarySessionIds.filter((item): item is string => typeof item === 'string')
+        : undefined
+      const conversations = (state.conversations ?? []).map((conv) => ({
+        ...conv,
+        includeInSummary: requested === undefined ? conv.includeInSummary !== false : requested.includes(conv.sessionId),
+      }))
+      const known = new Set(conversations.map((conv) => conv.sessionId))
+      if (requested !== undefined) {
+        const unknown = requested.filter((id) => !known.has(id))
+        if (unknown.length > 0) return remember({ status: 400, body: { error: `summarySessionIds 含未知会话：${unknown.join(', ')}`, instance } })
+      }
+      const summarySessionIds = conversations.filter((conv) => conv.includeInSummary !== false).map((conv) => conv.sessionId)
+      const note = typeof payload.note === 'string' ? payload.note : undefined
+      const next = patchNodeState(instance, nodeId, { status: 'approved', conversations })
+      delete next.error
+      delete next.feedback
+      appendEvent(instance, 'chat/submitted', { nodeId, data: { summarySessionIds, ...(note === undefined ? {} : { note }) } })
+      activateGateSuccessors(ctx, instance, nodeId)
+      instance.revision += 1
+      instance.updatedAt = new Date().toISOString()
+      writeInstance(instance)
+      return remember({ status: 200, body: { ok: true, instance } })
+    }
+
+    if (action === 'confirm-review') {
+      const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined || node.data?.kind !== 'review') {
+        return remember({ status: 400, body: { error: 'nodeId 必须是审批节点', instance } })
+      }
+      const state = nodeStateOf(instance, nodeId)
+      if (state.status !== 'in_review' && state.status !== 'failed') {
+        return remember({ status: 409, body: { error: `当前节点状态（${state.status}）不能确认评审`, instance } })
+      }
+      const verdict = payload.verdict === 'pass' || payload.verdict === 'revise' ? payload.verdict : undefined
+      if (verdict === undefined) return remember({ status: 400, body: { error: 'verdict 必须是 pass 或 revise', instance } })
+      const preReview = state.preReview as (Partial<ReviewResult> & { at?: string; error?: string }) | undefined
+      if (preReview === undefined) return remember({ status: 409, body: { error: '预审尚未完成，无法确认评审', instance } })
+      const comment = typeof payload.comment === 'string' ? payload.comment.trim() : ''
+      const extraIssues = Array.isArray(payload.issues) ? payload.issues.filter((item): item is string => typeof item === 'string') : []
+      const now = new Date().toISOString()
+      const confirmation = {
+        confirmedBy: 'user' as const,
+        confirmedAt: now,
+        verdict,
+        ...(comment === '' ? {} : { comment }),
+        ...(extraIssues.length > 0 ? { issues: extraIssues } : {}),
+      }
+      patchNodeState(instance, nodeId, { confirmation })
+      appendEvent(instance, 'review/confirmed', { nodeId, data: { verdict, confirmedBy: 'user', ...(comment === '' ? {} : { comment }), ...(extraIssues.length > 0 ? { issues: extraIssues } : {}) } })
+      if (verdict === 'pass') {
+        const next = patchNodeState(instance, nodeId, { status: 'approved' })
+        delete next.error
+        activateGateSuccessors(ctx, instance, nodeId)
+      } else {
+        const resolved = resolveRevertTargetNodeId(
+          {
+            nodes: instance.definitionSnapshot.nodes.map((item) => ({ id: item.id, data: { kind: item.data?.kind, label: item.data?.label } })),
+            edges: instance.definitionSnapshot.edges.map((edge) => ({ source: edge.source, target: edge.target, sourceHandle: edge.sourceHandle ?? undefined })),
+          },
+          nodeId,
+          typeof node.data?.revertTargetNodeId === 'string' ? node.data.revertTargetNodeId : null,
+        )
+        if (!resolved.ok || resolved.targetId === null) {
+          return remember({ status: 409, body: { error: resolved.ok ? '没有可回退的上游对话节点' : resolved.error, instance } })
+        }
+        const targetId = resolved.targetId
+        const issues: ReviewIssue[] = [
+          ...(Array.isArray(preReview.issues) ? preReview.issues : []),
+          ...extraIssues.map((detail) => ({ severity: 'major' as const, category: 'human-confirm', detail })),
+        ]
+        const summary = typeof preReview.summary === 'string' ? preReview.summary : (preReview.error ?? '')
+        const feedback = buildFeedbackText({
+          reviewLabel: node.data?.label ?? nodeId,
+          verdict: 'revise',
+          summary,
+          issues,
+          ...(Array.isArray(preReview.missingResources) ? { missingResources: preReview.missingResources } : {}),
+          ...(comment === '' ? {} : { comment }),
+          ...(preReview.blueprintRevision === undefined ? {} : { blueprintRevision: preReview.blueprintRevision }),
+        })
+        patchNodeState(instance, targetId, { status: 'changes_requested', feedback })
+        const inputs = reviewInputsFor(instance, nodeId)
+        const rounds = [...((state.rounds ?? []) as unknown[])]
+        rounds.push({
+          round: rounds.length + 1,
+          reviewNodeId: nodeId,
+          targetNodeId: targetId,
+          blueprintRevision: preReview.blueprintRevision ?? inputs.blueprint?.revision ?? null,
+          blueprintSnapshot: inputs.blueprint ?? null,
+          preReview,
+          confirmation,
+          feedback,
+          sessions: (nodeStateOf(instance, targetId).conversations ?? []).map((conv) => conv.sessionId),
+          timestamp: now,
+        })
+        patchNodeState(instance, nodeId, { status: 'changes_requested', rounds, feedback })
+        appendEvent(instance, 'feedback/injected', { nodeId, data: { reviewNodeId: nodeId, targetNodeId: targetId, round: rounds.length, summary } })
+        queueFeedbackInjection(ctx, instance.id, targetId, feedback)
+      }
+      refreshGateInstanceStatus(instance)
+      instance.revision += 1
+      instance.updatedAt = new Date().toISOString()
+      writeInstance(instance)
+      return remember({ status: 200, body: { ok: true, instance } })
+    }
+
+    if (action === 'confirm-blueprint') {
+      const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined || node.data?.kind !== 'chat') {
+        return remember({ status: 400, body: { error: 'nodeId 必须是对话节点', instance } })
+      }
+      const state = nodeStateOf(instance, nodeId)
+      const bp = state.blueprint as ProjectBlueprint | undefined
+      if (bp === undefined || bp === null) return remember({ status: 409, body: { error: '当前节点没有待确认的蓝图', instance } })
+      const decision = payload.decision === 'confirm' || payload.decision === 'request-changes' ? payload.decision : undefined
+      if (decision === undefined) return remember({ status: 400, body: { error: 'decision 必须是 confirm 或 request-changes', instance } })
+      if (typeof payload.blueprintRevision === 'number' && payload.blueprintRevision !== bp.revision) {
+        return remember({ status: 409, body: { error: 'blueprint_revision_conflict', instance } })
+      }
+      if (bp.status === 'frozen') {
+        if (decision === 'confirm') return remember({ status: 200, body: { ok: true, instance, idempotent: true } })
+        return remember({ status: 409, body: { error: '蓝图已冻结，修改请通过对话重新提交', instance } })
+      }
+      if (bp.status !== 'pending_confirmation') {
+        return remember({ status: 409, body: { error: `蓝图当前状态（${bp.status}）不可确认`, instance } })
+      }
+      const now = new Date().toISOString()
+      const comment = typeof payload.comment === 'string' ? payload.comment.trim() : ''
+      if (decision === 'confirm') {
+        const frozen: ProjectBlueprint = { ...bp, status: 'frozen', confirmedBy: 'user', confirmedAt: now, messageRef: 'workbench', ...(comment === '' ? {} : { changeNote: comment }) }
+        const history = [...((state.blueprintHistory ?? []) as unknown[]), JSON.parse(JSON.stringify(frozen)) as ProjectBlueprint]
+        patchNodeState(instance, nodeId, { blueprint: frozen, blueprintHistory: history })
+        appendEvent(instance, 'blueprint/confirmed', { nodeId, data: { revision: frozen.revision, ...(frozen.templateId === undefined ? {} : { templateId: frozen.templateId }), source: frozen.source, action: 'workbench', messageRef: 'workbench' } })
+      } else {
+        patchNodeState(instance, nodeId, { blueprint: { ...bp, status: 'draft', ...(comment === '' ? {} : { changeNote: comment }) } })
+        appendEvent(instance, 'blueprint/changes_requested', { nodeId, data: { revision: bp.revision, ...(comment === '' ? {} : { comment }) } })
+      }
+      instance.revision += 1
+      instance.updatedAt = now
+      writeInstance(instance)
+      return remember({ status: 200, body: { ok: true, instance } })
+    }
+
+    if (action === 'provide-resources') {
+      const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined || node.data?.kind !== 'review') {
+        return remember({ status: 400, body: { error: 'nodeId 必须是审批节点', instance } })
+      }
+      const values = payload.values
+      if (values === null || typeof values !== 'object' || Array.isArray(values)) {
+        return remember({ status: 400, body: { error: 'values 必须是对象', instance } })
+      }
+      const state = nodeStateOf(instance, nodeId)
+      const defs = reviewResourceDefs(instance, node)
+      const normalized = normalizeProvidedResources(defs, values as Record<string, unknown>, state.resourceValues ?? {})
+      if (normalized.errors.length > 0) return remember({ status: 400, body: { error: normalized.errors.join('；'), instance } })
+      patchNodeState(instance, nodeId, { resourceValues: normalized.updated, resourceMissing: normalized.missing })
+      appendEvent(instance, 'resource/provided', { nodeId, data: { keys: Object.keys(values), ...(normalized.missing.length > 0 ? { missing: normalized.missing } : {}) } })
+      instance.revision += 1
+      instance.updatedAt = new Date().toISOString()
+      writeInstance(instance)
+      return remember({ status: 200, body: { ok: true, instance, missing: normalized.missing } })
+    }
+
+    if (action === 'add-conversation') {
+      const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined || !isReviewGateNode(node)) {
+        return remember({ status: 400, body: { error: 'nodeId 必须是对话或审批节点', instance } })
+      }
+      const state = nodeStateOf(instance, nodeId)
+      const resolution = resolvePreset(
+        presetById(typeof node.data?.presetId === 'string' ? node.data.presetId : undefined),
+        node.data?.presetOverrides,
+        typeof node.data?.stageKey === 'string' ? node.data.stageKey : undefined,
+      )
+      if (!resolution.ok) return remember({ status: 400, body: { error: resolution.errors.join('；'), instance } })
+      const controller = ctx.get('sessionController') as SessionControllerLike | undefined
+      if (controller === undefined) return remember({ status: 503, body: { error: 'sessionController unavailable on this host', instance } })
+      let workspaceId = typeof payload.workspaceId === 'string' && payload.workspaceId.trim() !== ''
+        ? payload.workspaceId.trim()
+        : (instance.workspaceId ?? instance.definitionSnapshot.executionWorkspaceId ?? '')
+      if (workspaceId === '') {
+        const fallback = await ensureDefaultWorkspace(ctx)
+        workspaceId = fallback?.id ?? ''
+      }
+      if (workspaceId === '') return remember({ status: 400, body: { error: '没有可用的执行工作区', instance } })
+      const basePresetId = resolution.effective.presetId
+      let created: { sessionId: string; agentPreset?: string }
+      try {
+        created = await controller.create({ workspaceId, agentPreset: basePresetId })
+      } catch (error) {
+        return remember({ status: 502, body: { error: `创建会话失败：${error instanceof Error ? error.message : String(error)}`, instance } })
+      }
+      const conversations = [...(state.conversations ?? [])]
+      const title = typeof payload.title === 'string' && payload.title.trim() !== ''
+        ? payload.title.trim().slice(0, 80)
+        : `${node.data?.label ?? nodeId} · 会话 ${conversations.length + 1}`
+      try {
+        await controller.rename({ sessionId: created.sessionId, title })
+      } catch {
+        /* the title is cosmetic */
+      }
+      const conversation: InstanceConversation = {
+        sessionId: created.sessionId,
+        title,
+        presetId: basePresetId,
+        source: 'created',
+        workspaceId,
+        includeInSummary: true,
+        ...(resolution.hostOverrideKeys.length > 0 ? { presetApplied: 'base-only' as const } : {}),
+      }
+      conversations.push(conversation)
+      const next = patchNodeState(instance, nodeId, {
+        conversations,
+        activeConversationId: state.activeConversationId ?? created.sessionId,
+        effectivePresetConfig: resolution.effective as unknown as Record<string, unknown>,
+        ...(resolution.derivedPresetId === undefined ? {} : { derivedPresetId: resolution.derivedPresetId }),
       })
+      if (node.data?.kind === 'chat' && next.status === 'pending') next.status = 'working'
+      appendEvent(instance, 'conversation/created', {
+        nodeId,
+        data: { sessionId: created.sessionId, title, presetId: basePresetId, workspaceId, ...(resolution.derivedPresetId === undefined ? {} : { derivedPresetId: resolution.derivedPresetId }) },
+      })
+      if (instance.status !== 'idle') refreshGateInstanceStatus(instance)
+      instance.revision += 1
+      instance.updatedAt = new Date().toISOString()
+      writeInstance(instance)
+      return remember({ status: 200, body: { ok: true, instance, conversation } })
+    }
+
+    if (action === 'select-conversation' || action === 'update-conversation' || action === 'remove-conversation') {
+      const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined || !isReviewGateNode(node)) {
+        return remember({ status: 400, body: { error: 'nodeId 必须是对话或审批节点', instance } })
+      }
+      const state = nodeStateOf(instance, nodeId)
+      const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : ''
+      const conversations = state.conversations ?? []
+      if (!conversations.some((conv) => conv.sessionId === sessionId)) {
+        return remember({ status: 404, body: { error: `会话不存在：${sessionId}`, instance } })
+      }
+      if (action === 'select-conversation') {
+        patchNodeState(instance, nodeId, { activeConversationId: sessionId })
+        appendEvent(instance, 'conversation/selected', { nodeId, data: { sessionId } })
+      } else if (action === 'update-conversation') {
+        const includeInSummary = payload.includeInSummary === true
+        patchNodeState(instance, nodeId, {
+          conversations: conversations.map((conv) => (conv.sessionId === sessionId ? { ...conv, includeInSummary } : conv)),
+        })
+      } else {
+        const remaining = conversations.filter((conv) => conv.sessionId !== sessionId)
+        patchNodeState(instance, nodeId, {
+          conversations: remaining,
+          activeConversationId: state.activeConversationId === sessionId ? (remaining[0]?.sessionId ?? null) : state.activeConversationId,
+        })
+        appendEvent(instance, 'conversation/removed', { nodeId, data: { sessionId } })
+      }
+      instance.revision += 1
+      instance.updatedAt = new Date().toISOString()
+      writeInstance(instance)
+      return remember({ status: 200, body: { ok: true, instance } })
+    }
+
+    if (INSTANCE_BUSINESS_ACTIONS.has(action)) {
+      return remember({ status: 400, body: { error: `action "${action}" 需要提供 nodeId / payload` } })
     }
     return { status: 400, body: { error: `unknown instance action: ${action}` } }
   })
@@ -3495,9 +4163,127 @@ async function writeHealthFile(ctx: Context): Promise<void> {
   }
 }
 
+let reviewToolHandlerDispose: (() => void) | undefined
+
+/** Find the instance + node that owns a conversation session. */
+function locateSessionBinding(sessionId: string): { instanceId: string; nodeId: string } | undefined {
+  for (const instance of listInstanceRecords()) {
+    for (const [nodeId, state] of Object.entries(instance.nodeStates)) {
+      if ((state.conversations ?? []).some((conv) => conv.sessionId === sessionId)) return { instanceId: instance.id, nodeId }
+    }
+  }
+  return undefined
+}
+
+/** Install the review-gate tool handler called by `@qgao233/dsh-workflow/tools`. */
+function attachReviewToolHandler(ctx: Context): void {
+  reviewToolHandlerDispose?.()
+  reviewToolHandlerDispose = setReviewToolHandler(async (call) => {
+    const sessionId = call.sessionId
+    if (sessionId === undefined || sessionId === '') {
+      return { ok: false, status: 'error', errors: ['无法确定调用会话（缺少 session 上下文）'] }
+    }
+    const binding = locateSessionBinding(sessionId)
+    if (binding === undefined) {
+      return { ok: false, status: 'error', errors: ['当前会话未绑定到任何工作流实例节点'] }
+    }
+    return withInstanceLock(binding.instanceId, async () => {
+      const instance = readInstance(binding.instanceId)
+      if (instance === undefined) return { ok: false, status: 'error', errors: ['instance not found'] }
+      const node = planNodeById(instance, binding.nodeId)
+      if (node === undefined) return { ok: false, status: 'error', errors: ['node not found'] }
+      const state = nodeStateOf(instance, binding.nodeId)
+      const now = new Date().toISOString()
+      if (call.tool === 'confirm_project_blueprint') {
+        if (node.data?.kind !== 'chat') {
+          return { ok: false, status: 'error', errors: ['confirm_project_blueprint 只能在对话节点会话中调用'] }
+        }
+        const resolution = resolvePreset(
+          presetById(typeof node.data?.presetId === 'string' ? node.data.presetId : undefined),
+          node.data?.presetOverrides,
+          typeof node.data?.stageKey === 'string' ? node.data.stageKey : undefined,
+        )
+        if (!resolution.ok) return { ok: false, status: 'error', errors: resolution.errors }
+        const rawBlueprint = call.args.blueprint
+        const blueprintInput = rawBlueprint !== null && typeof rawBlueprint === 'object' && !Array.isArray(rawBlueprint)
+          ? (rawBlueprint as Record<string, unknown>)
+          : {}
+        const changeNote = typeof call.args.changeNote === 'string' && call.args.changeNote.trim() !== '' ? call.args.changeNote.trim() : undefined
+        const validated = validateBlueprintInput(
+          { templateId: blueprintInput.templateId, source: blueprintInput.source, ends: blueprintInput.ends, resources: blueprintInput.resources },
+          resolution.effective,
+          changeNote,
+        )
+        if (!validated.ok || validated.draft === undefined) return { ok: false, status: 'error', errors: validated.errors }
+        const prior = state.blueprint as ProjectBlueprint | undefined
+        const revision = prior === undefined || prior === null ? 1 : prior.status === 'frozen' ? prior.revision + 1 : prior.revision
+        const confirmationRaw = call.args.confirmation
+        const confirmation = confirmationRaw !== null && typeof confirmationRaw === 'object' && !Array.isArray(confirmationRaw)
+          ? (confirmationRaw as Record<string, unknown>)
+          : undefined
+        const evidence = confirmation?.kind === 'user-reply' && typeof confirmation.evidence === 'string' && confirmation.evidence.trim() !== ''
+          ? confirmation.evidence.trim()
+          : undefined
+        const frozen = evidence !== undefined
+        const blueprint: ProjectBlueprint = {
+          ...validated.draft,
+          revision,
+          status: frozen ? 'frozen' : 'pending_confirmation',
+          ...(frozen ? { confirmedBy: 'user' as const, confirmedAt: now, messageRef: evidence } : {}),
+        }
+        const patch: Partial<NodeInstanceState> = { blueprint }
+        if (frozen) {
+          patch.blueprintHistory = [...((state.blueprintHistory ?? []) as unknown[]), JSON.parse(JSON.stringify(blueprint)) as ProjectBlueprint]
+        }
+        patchNodeState(instance, binding.nodeId, patch)
+        appendEvent(instance, frozen ? 'blueprint/confirmed' : 'blueprint/pending', {
+          nodeId: binding.nodeId,
+          data: {
+            revision,
+            ...(blueprint.templateId === undefined ? {} : { templateId: blueprint.templateId }),
+            source: blueprint.source,
+            action: frozen ? 'user-reply' : 'pending',
+            ...(frozen ? { messageRef: evidence } : {}),
+          },
+        })
+        instance.revision += 1
+        instance.updatedAt = now
+        writeInstance(instance)
+        return { ok: true, status: blueprint.status, revision }
+      }
+
+      if (node.data?.kind !== 'review') {
+        return { ok: false, status: 'error', errors: ['provide_approval_resources 只能在审批节点会话中调用'] }
+      }
+      const rawResources = Array.isArray(call.args.resources) ? (call.args.resources as unknown[]) : []
+      const values: Record<string, unknown> = {}
+      for (const item of rawResources) {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+        const rec = item as Record<string, unknown>
+        const key = typeof rec.key === 'string' ? rec.key : ''
+        if (key === '') continue
+        values[key] = rec.secretRef !== undefined ? { secretRef: rec.secretRef } : rec.value
+      }
+      const defs = reviewResourceDefs(instance, node)
+      const normalized = normalizeProvidedResources(defs, values, state.resourceValues ?? {})
+      if (normalized.errors.length > 0) return { ok: false, status: 'error', errors: normalized.errors }
+      patchNodeState(instance, binding.nodeId, { resourceValues: normalized.updated, resourceMissing: normalized.missing })
+      appendEvent(instance, 'resource/provided', {
+        nodeId: binding.nodeId,
+        data: { keys: Object.keys(values), ...(normalized.missing.length > 0 ? { missing: normalized.missing } : {}) },
+      })
+      instance.revision += 1
+      instance.updatedAt = now
+      writeInstance(instance)
+      return { ok: true, provided: Object.keys(values), missing: normalized.missing }
+    })
+  })
+}
+
 export function apply(ctx: Context) {
   // `inject: ['webServer']` guarantees this is present when apply runs.
   const webServer = (ctx as unknown as { webServer: WebServerLike }).webServer
+  attachReviewToolHandler(ctx)
 
   ctx.effect(() => {
     const disposers: Array<() => void> = []

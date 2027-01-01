@@ -24,5 +24,5 @@ export declare function IconDismiss(props: IconProps): import("react").JSX.Eleme
 /** Rounded glyph per workflow node kind (used by canvas cards + palette). */
 export declare function NodeGlyph({ kind, ...rest }: IconProps & {
     kind: WorkflowNodeType;
-}): import("react").JSX.Element;
+}): import("react").JSX.Element | undefined;
 export {};

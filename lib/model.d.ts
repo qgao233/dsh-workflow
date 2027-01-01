@@ -8,8 +8,9 @@
  * @module model
  */
 import type { Node, Edge } from '@xyflow/react';
+import type { BlueprintResourceDef } from './reviewCatalog.js';
 /** Node kinds the canvas understands. */
-export type WorkflowNodeType = 'trigger' | 'schedule' | 'listen' | 'agent' | 'if' | 'switch' | 'loop' | 'while' | 'code' | 'output' | 'note';
+export type WorkflowNodeType = 'trigger' | 'schedule' | 'listen' | 'agent' | 'if' | 'switch' | 'loop' | 'while' | 'code' | 'chat' | 'review' | 'output' | 'note';
 /** Outcome of the last code-node execution, shown in the inspector. */
 export type CodeRunOutcome = {
     /** The input this node received from the upstream flow (the `dsh.input()` value). */
@@ -98,6 +99,27 @@ export type WorkflowNodeData = {
     /** Persisted expanded node card size (canvas display only). */
     cardWidth?: number;
     cardHeight?: number;
+    /** Review-gate: scene of a chat node (default software-engineering). */
+    scene?: string;
+    /** Review-gate: agent preset id (chat / review); defaults to developer-mode. */
+    presetId?: string;
+    /** Review-gate: overrides of the preset's overridable defaults (chat / review). */
+    presetOverrides?: Record<string, unknown>;
+    /** Review-gate: optional stage key referencing the preset stage catalog. */
+    stageKey?: string;
+    /** Review node: enable the structured criteria/resources config form. */
+    useStructuredConfig?: boolean;
+    /** Review node: structured review criteria (all default true when enabled). */
+    criteria?: {
+        correctness?: boolean;
+        tests?: boolean;
+        deployability?: boolean;
+        blueprintConformance?: boolean;
+    };
+    /** Review node: required configuration/resource list (structured mode). */
+    resources?: BlueprintResourceDef[];
+    /** Review node: explicit revert target (upstream chat node id); empty = nearest upstream chat. */
+    revertTargetNodeId?: string | null;
 };
 /** A canvas node with our typed data payload. */
 export type WorkflowNode = Node<WorkflowNodeData>;

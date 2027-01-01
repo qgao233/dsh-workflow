@@ -17,6 +17,8 @@ export const NODE_KIND_LABELS: Record<WorkflowNodeType, string> = {
   loop: 'Loop',
   while: 'While',
   get code() { return tr("脚本") },
+  get chat() { return tr("对话") },
+  get review() { return tr("审批") },
   get output() { return tr("输出") },
   get note() { return tr("备注") },
 }
@@ -95,6 +97,23 @@ export function nodeFieldSummaries(d: WorkflowNodeData): NodeFieldSummary[] {
         { label: tr("代码"), value: oneLine(d.code) },
         { label: tr("运行超时（秒）"), value: textValue(d.timeout, tr("最长 10 分钟")) },
         { label: tr("失败时行为"), value: d.onError === 'continue' ? tr("继续用空值") : tr("停止分支") },
+      )
+      break
+    case 'review':
+      fields.push(
+        { label: tr("预设"), value: textValue(d.presetId, tr("开发者模式")) },
+        { label: tr("模型"), value: textValue(d.model, tr("官方默认（继承）")) },
+        { label: tr("评审提示词"), value: oneLine(d.prompt) },
+        { label: tr("运行超时（秒）"), value: textValue(d.timeout, tr("不限制")) },
+        { label: tr("失败时行为"), value: d.onError === 'continue' ? tr("继续用空值") : tr("停止分支") },
+        { label: tr("结构化标准"), value: d.useStructuredConfig === true ? tr("已开启") : tr("关闭") },
+      )
+      break
+    case 'chat':
+      fields.push(
+        { label: tr("场景"), value: textValue(d.scene, 'software-engineering') },
+        { label: tr("预设"), value: textValue(d.presetId, tr("开发者模式")) },
+        { label: tr("预设默认项覆盖"), value: d.presetOverrides !== undefined && Object.keys(d.presetOverrides).length > 0 ? tr("已覆盖") : tr("未覆盖") },
       )
       break
     case 'output':
