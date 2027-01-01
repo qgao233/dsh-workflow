@@ -19,6 +19,10 @@
       "types": "./lib/ui.d.ts",
       "default": "./lib/client.js"
     },
+    "./tools": {
+      "types": "./lib/tools.d.ts",
+      "import": "./lib/tools.js"
+    },
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
@@ -29,6 +33,7 @@
     "cordis.patch.yml",
     "examples",
     "locale",
+    "skills",
     "icon.svg",
     "README.md"
   ],

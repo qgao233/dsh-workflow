@@ -30,6 +30,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { WorkflowDocument, WorkflowEdge, WorkflowNode, WorkflowNodeData } from './model.js'
 import { isExampleId, listExamples, readExample } from './examples.js'
+import { isReviewToolHandlerInstalled } from './reviewRuntime.js'
 import {
   appendEvent,
   cloneDefinitionSnapshot,
@@ -61,7 +62,7 @@ export const inject = ['webServer'] as const
  * so a stale module generation (a host that has not reloaded the plugin yet)
  * is visible in the report instead of being guessed at.
  */
-const BUILD_REVISION = '2027-01-01.2'
+const BUILD_REVISION = '2027-01-01.3'
 
 /**
  * Wall-clock ceiling for one script node. The per-node `timeout` (seconds)
@@ -3419,6 +3420,32 @@ async function runnerReport(ctx: Context): Promise<Record<string, unknown>> {
   }
 }
 
+/** Review-gate capability snapshot: preset availability and tool bridge state. */
+async function reviewGateReport(ctx: Context): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {
+    defaultPreset: 'developer-mode',
+    presetAvailable: false,
+    toolsBridge: isReviewToolHandlerInstalled(),
+  }
+  try {
+    const registry = ctx.get('agentPresets') as
+      | { list?: () => Promise<Array<{ id: string; broken?: string }>> }
+      | undefined
+    if (typeof registry?.list === 'function') {
+      const rows = await registry.list()
+      const row = rows.find((item) => item.id === 'developer-mode')
+      out.presetAvailable = row !== undefined && row.broken === undefined
+      if (row?.broken !== undefined) out.presetBroken = row.broken
+      out.presets = rows.map((item) => item.id)
+    }
+  } catch (error) {
+    out.presetError = error instanceof Error ? error.message : String(error)
+  }
+  const controller = ctx.get('sessionController') as { create?: unknown } | undefined
+  out.sessionPresetSupported = typeof controller?.create === 'function'
+  return out
+}
+
 /** The capability snapshot the health route returns and activation persists. */
 async function capabilityReport(ctx: Context): Promise<Record<string, unknown>> {
   const subagents = ctx.get('subagents') as SubagentsLike | undefined
@@ -3454,6 +3481,7 @@ async function capabilityReport(ctx: Context): Promise<Record<string, unknown>> 
     },
     runner: await runnerReport(ctx),
     instances: instanceStats(),
+    reviewGate: await reviewGateReport(ctx),
     selfTest: await runtimeSelfTest(),
   }
 }

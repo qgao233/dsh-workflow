@@ -5,3 +5,78 @@
 - insert:
     - id: dsh-workflow
       name: '@qgao233/dsh-workflow'
+    # `developer-mode` agent preset used by chat / review nodes: the standard
+    # coding tool baseline plus this package's review-gate tools entry.
+    - id: preset-developer-mode
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: developer-mode
+        name: 开发者模式
+        description: 带模板库、端选项池与蓝图工具的开发协作预设
+        order: 10
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                你是「开发者模式」工作流会话中的研发协作 Agent。
+                先与用户澄清需求，再从预设的模板库或端选项池中提出方案（端、框架与完整资源清单），不要引入预设之外的框架或工具。
+                方案得到用户明确确认后，调用 confirm_project_blueprint 写入结构化蓝图；未经用户明确确认不得冻结蓝图。
+                提供配置或资源时只填写密钥引用（如 vault://... 或环境变量名），不得写入明文密钥。
+                收到评审意见返工时按意见逐条修改并说明改动，再重新提交评审；评审任务只输出约定格式的 JSON。
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@qgao233/dsh-workflow/package.json')), 'skills')
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              modelDiscovery: true
+          - id: tool-subagent-fork
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: fork
+              toolName: subagent_fork
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: dsh-workflow-tools
+            name: '@qgao233/dsh-workflow/tools'
