@@ -57,6 +57,12 @@ export interface NodeInstanceState {
   resourceValues?: Record<string, string>
   resourceMissing?: string[]
   feedback?: string
+  /** Output value produced by an automatic node inside review-gate mode. */
+  output?: unknown
+  /** Logs of the last automatic-node execution. */
+  logs?: string[]
+  /** Elapsed milliseconds of the last automatic-node execution. */
+  durationMs?: number
   lastRunId?: string
   error?: string
 }

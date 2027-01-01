@@ -11,10 +11,12 @@ import { tr } from '../i18n/index.js'
 import { useCanvasStore } from '../store/canvas.js'
 import { NODE_KIND_LABELS, nodeFieldSummaries } from '../nodes/nodeFields.js'
 import { NodeGlyph } from './FluentIcons.js'
+import { ReviewGateConfigPanel } from './ReviewGateConfigPanel.js'
 
 export function Inspector() {
   const node = useCanvasStore((s) => s.nodes.find((n) => n.id === s.selectedId))
   const removeNode = useCanvasStore((s) => s.removeNode)
+  const updateNodeData = useCanvasStore((s) => s.updateNodeData)
 
   if (!node) {
     return (
@@ -84,6 +86,13 @@ export function Inspector() {
           ))}
         </dl>
       </section>
+
+      {(d.kind === 'chat' || d.kind === 'review') && (
+        <section className="wf-summary">
+          <div className="wf-summary__eyebrow">{tr("CONFIG · 节点配置")}</div>
+          <ReviewGateConfigPanel node={node} onChange={(patch) => updateNodeData(node.id, patch)} />
+        </section>
+      )}
 
       {d.lastRun && (
         <section className="wf-summary">

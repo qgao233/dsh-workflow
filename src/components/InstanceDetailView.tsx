@@ -167,6 +167,47 @@ export function InstanceDetailView() {
     }
   }
 
+  const callSessionAction = async (
+    action: string,
+    payload: Record<string, unknown> = {},
+  ): Promise<{ ok: boolean; code?: string; error?: string }> => {
+    if (instance === null) return { ok: false, error: tr("实例尚未加载") }
+    setBusyAction(action)
+    setError('')
+    try {
+      const res = await fetch('/dsh-workflow/instances/action', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          instanceId: instance.id,
+          action,
+          expectedRevision: instance.revision,
+          ...(typeof payload.nodeId === 'string' ? { nodeId: payload.nodeId } : {}),
+          payload,
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        instance?: WorkflowInstance
+        structureFingerprint?: string
+        error?: string
+        code?: string
+      }
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: instanceHttpError(res.status, data.error),
+          ...(typeof data.code === 'string' ? { code: data.code } : {}),
+        }
+      }
+      applyResult(data)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      setBusyAction('')
+    }
+  }
+
   const commitRename = async (): Promise<void> => {
     if (instance === null) return
     const next = draftName.trim()
@@ -546,11 +587,13 @@ export function InstanceDetailView() {
         />
         {selectedNode !== undefined && (
           <InstanceNodeInspector
+            instance={instance}
             node={selectedNode}
             state={selectedState}
             events={instance.events}
             busyAction={busyAction}
             onAction={(action, payload) => callAction(action, payload ?? {}, action)}
+            onSessionAction={callSessionAction}
           />
         )}
       </div>

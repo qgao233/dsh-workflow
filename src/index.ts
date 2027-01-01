@@ -32,23 +32,40 @@ import type { WorkflowDocument, WorkflowEdge, WorkflowNode, WorkflowNodeData } f
 import { isExampleId, listExamples, readExample } from './examples.js'
 import { isReviewToolHandlerInstalled, setReviewToolHandler } from './reviewRuntime.js'
 import {
+  allowedEndOptions,
+  allowedTemplates,
   buildFeedbackText,
   buildPreReviewPrompt,
   normalizeProvidedResources,
   parseReviewResult,
-  presetById,
-  presetIdForNode,
   resolvePreset,
   resolveRevertTargetNodeId,
   reviewRequiredResources,
+  stageOfPreset,
   upstreamChatCandidates,
   validateBlueprintInput,
   type BlueprintResourceDef,
+  type DeveloperStage,
   type EffectivePresetConfig,
+  type EndOption,
+  type PresetDefinition,
+  type PresetResolution,
   type ProjectBlueprint,
+  type ProjectTemplate,
   type ReviewIssue,
   type ReviewResult,
 } from './review.js'
+import {
+  clearPresetEdit,
+  derivedPresetIds,
+  disposeDerivedPresets,
+  ensureDerivedPreset,
+  ensureDerivedPresetFromEffective,
+  loadPresetById,
+  loadPresetCatalog,
+  savePresetEdit,
+  type PresetEdit,
+} from './presets.js'
 import {
   appendEvent,
   cloneDefinitionSnapshot,
@@ -81,7 +98,7 @@ export const inject = ['webServer'] as const
  * so a stale module generation (a host that has not reloaded the plugin yet)
  * is visible in the report instead of being guessed at.
  */
-const BUILD_REVISION = '2027-01-01.4'
+const BUILD_REVISION = '2027-01-01.5'
 
 /**
  * Wall-clock ceiling for one script node. The per-node `timeout` (seconds)
@@ -107,7 +124,10 @@ interface WebServerLike {
 /** Minimal structural view of DSH's `ctx.agents` service (see `@deepseek-ai/dsh-agent`). */
 interface AgentLike {
   readonly id: unknown
-  readonly session?: { readonly header?: { readonly parentSession?: unknown } }
+  readonly session?: {
+    readonly header?: { readonly parentSession?: unknown; readonly agentPreset?: string }
+    readonly snapshotEvents?: () => ReadonlyArray<{ type?: string; data?: { title?: unknown } }>
+  }
 }
 interface AgentsLike {
   get(id: unknown): AgentLike | undefined
@@ -175,7 +195,13 @@ interface LlmLike {
 /** Minimal structural view of a live DSH session (`ctx.sessions`). */
 interface SessionLike {
   readonly id: unknown
-  readonly header: { readonly cwd?: string; readonly origin?: string; readonly parentSession?: unknown }
+  readonly header: {
+    readonly cwd?: string
+    readonly origin?: string
+    readonly parentSession?: unknown
+    readonly agentPreset?: string
+  }
+  snapshotEvents?(): ReadonlyArray<{ type?: string; data?: { title?: unknown } }>
 }
 interface SessionsLike {
   get(id: unknown): SessionLike | undefined
@@ -2270,6 +2296,7 @@ function buildInstance(input: CreateInstanceInput): WorkflowInstance {
     nodeStates: initialNodeStates(snapshot),
     events: [],
   }
+  snapshotReviewGatePresets(instance)
   appendEvent(instance, 'instance/created', {
     data: {
       trigger: instance.trigger,
@@ -2815,6 +2842,7 @@ function resetInstanceRuntime(instance: WorkflowInstance): void {
           },
         },
       ]
+  snapshotReviewGatePresets(instance)
 }
 
 /** Parse and validate an exported instance-data payload. */
@@ -3031,6 +3059,276 @@ function patchNodeState(instance: WorkflowInstance, nodeId: string, patch: Parti
   return next
 }
 
+/** Resolve a chat/review node's effective preset from the current catalog. */
+function resolveNodePreset(node: WorkflowNode): { preset?: PresetDefinition; resolution: PresetResolution } {
+  const requested = typeof node.data?.presetId === 'string' && node.data.presetId.trim() !== '' ? node.data.presetId.trim() : undefined
+  const loaded = loadPresetById(requested)
+  const stageKey = typeof node.data?.stageKey === 'string' ? node.data.stageKey : undefined
+  if (loaded.preset === undefined) {
+    const fallback = resolvePreset(undefined, node.data?.presetOverrides, stageKey)
+    return {
+      resolution: {
+        ...fallback,
+        ok: false,
+        errors: [loaded.error ?? `预设不可用：${requested ?? ''}`, ...fallback.errors],
+      },
+    }
+  }
+  return { preset: loaded.preset, resolution: resolvePreset(loaded.preset, node.data?.presetOverrides, stageKey) }
+}
+
+/** Validate chat/review node configuration before a workflow definition is saved or run. */
+function validateReviewGateDocument(doc: WorkflowDocument): string[] {
+  const errors: string[] = []
+  const graph = {
+    nodes: doc.nodes.map((item) => ({ id: item.id, data: { kind: item.data?.kind, label: item.data?.label } })),
+    edges: doc.edges.map((edge) => ({ source: edge.source, target: edge.target, sourceHandle: edge.sourceHandle ?? undefined })),
+  }
+  for (const node of doc.nodes) {
+    if (!isReviewGateNode(node)) continue
+    const label = node.data?.label ?? node.id
+    const { resolution } = resolveNodePreset(node)
+    if (!resolution.ok) errors.push(`节点「${label}」：${resolution.errors.join('；')}`)
+    if (node.data?.kind !== 'review') continue
+    const revert = resolveRevertTargetNodeId(
+      graph,
+      node.id,
+      typeof node.data.revertTargetNodeId === 'string' ? node.data.revertTargetNodeId : null,
+    )
+    if (!revert.ok) errors.push(`节点「${label}」：${revert.error}`)
+    const rawRounds = typeof node.data.maxRounds === 'string' ? node.data.maxRounds.trim() : ''
+    if (rawRounds !== '') {
+      const parsed = Number(rawRounds)
+      if (!Number.isFinite(parsed) || parsed < 0) errors.push(`节点「${label}」：maxRounds 必须是非负整数`)
+    }
+  }
+  return errors
+}
+
+/**
+ * Freeze the node's effective preset config into its instance node state.
+ * Called at instance creation and lazily for old instances.
+ */
+function storeNodePresetSnapshot(instance: WorkflowInstance, node: WorkflowNode): PresetResolution {
+  const { resolution } = resolveNodePreset(node)
+  const current = nodeStateOf(instance, node.id)
+  if (resolution.ok) {
+    const next: NodeInstanceState = {
+      ...current,
+      effectivePresetConfig: resolution.effective as unknown as Record<string, unknown>,
+    }
+    if (resolution.derivedPresetId === undefined) delete next.derivedPresetId
+    else next.derivedPresetId = resolution.derivedPresetId
+    instance.nodeStates[node.id] = next
+  }
+  return resolution
+}
+
+function snapshotReviewGatePresets(instance: WorkflowInstance): void {
+  for (const node of instance.definitionSnapshot.nodes) {
+    if (isReviewGateNode(node)) storeNodePresetSnapshot(instance, node)
+  }
+}
+
+/** Effective preset snapshot of an instance node (falls back to resolving the frozen node). */
+function effectivePresetOf(instance: WorkflowInstance, node: WorkflowNode): EffectivePresetConfig | undefined {
+  const state = nodeStateOf(instance, node.id)
+  if (state.effectivePresetConfig !== undefined && state.effectivePresetConfig !== null) {
+    return state.effectivePresetConfig as unknown as EffectivePresetConfig
+  }
+  const resolution = storeNodePresetSnapshot(instance, node)
+  return resolution.ok ? resolution.effective : undefined
+}
+
+/**
+ * Effective preset for an instance node: the frozen snapshot recorded at
+ * instance creation/run wins over the current preset catalog, so later preset
+ * edits never silently change an existing instance.
+ */
+function resolutionForInstanceNode(
+  instance: WorkflowInstance,
+  node: WorkflowNode,
+): { preset?: PresetDefinition; resolution: PresetResolution } {
+  const state = nodeStateOf(instance, node.id)
+  const snapshot = state.effectivePresetConfig as unknown as EffectivePresetConfig | undefined
+  if (snapshot !== undefined && snapshot !== null && typeof snapshot === 'object' && typeof snapshot.presetId === 'string') {
+    const loaded = loadPresetById(snapshot.presetId)
+    return {
+      preset: loaded.preset ?? loadPresetById().preset,
+      resolution: {
+        ok: true,
+        errors: [],
+        effective: snapshot,
+        overriddenKeys: [],
+        hostOverrideKeys: [],
+        ...(state.derivedPresetId === undefined ? {} : { derivedPresetId: state.derivedPresetId }),
+      },
+    }
+  }
+  return resolveNodePreset(node)
+}
+
+/** Node literal maxRounds, else the stage catalog's rework policy (0 = unlimited). */
+function effectiveMaxRounds(node: WorkflowNode, effective: EffectivePresetConfig | undefined): number {
+  const raw = typeof node.data?.maxRounds === 'string' ? node.data.maxRounds.trim() : ''
+  if (raw !== '') {
+    const parsed = Number(raw)
+    if (Number.isFinite(parsed) && parsed >= 0) return Math.floor(parsed)
+  }
+  const stage = effective === undefined
+    ? undefined
+    : stageOfPreset(effective, typeof node.data?.stageKey === 'string' ? node.data.stageKey : undefined)
+  const stageRounds = Number(stage?.rework?.maxRounds ?? 0)
+  return Number.isFinite(stageRounds) && stageRounds > 0 ? Math.floor(stageRounds) : 0
+}
+
+/** Content fingerprint of a blueprint draft (ignores confirmation/revision metadata). */
+function blueprintComparable(blueprint: Pick<ProjectBlueprint, 'source' | 'templateId' | 'ends' | 'resources'>): string {
+  return JSON.stringify({
+    source: blueprint.source,
+    templateId: blueprint.templateId ?? null,
+    ends: blueprint.ends.map((end) => ({
+      id: end.id,
+      role: end.role,
+      framework: end.framework,
+      language: end.language ?? null,
+      toolchain: end.toolchain ?? [],
+    })),
+    resources: blueprint.resources.map((res) => ({
+      key: res.key,
+      label: res.label,
+      required: res.required ?? null,
+      description: res.description ?? null,
+      kind: res.kind ?? null,
+      options: res.options ?? [],
+    })),
+  })
+}
+
+/** Context message injected into a newly created chat/review session. */
+function buildSessionContext(instance: WorkflowInstance, node: WorkflowNode, effective: EffectivePresetConfig): string {
+  const kind = node.data?.kind === 'review' ? '审批' : '对话'
+  const lines: string[] = [
+    '【DSH 工作流节点上下文】',
+    `当前节点：${node.data?.label ?? node.id}（${kind}节点）`,
+    '以下是本节点生效的预设配置与工作约束；请遵守并在需要时调用可用工具，不要切换到预设之外的方案。',
+  ]
+  const stage = stageOfPreset(effective, typeof node.data?.stageKey === 'string' ? node.data.stageKey : undefined)
+  if (stage !== undefined) {
+    lines.push('', `阶段：${stage.label}（角色：${stage.role}）`)
+    lines.push(effective.stagePrompt ?? stage.prompt)
+    if (stage.artifacts.length > 0) {
+      lines.push('阶段产物：' + stage.artifacts.map((art) => `${art.fileName}（${art.required ? '必需' : '可选'}）`).join('、'))
+    }
+    if (stage.checklist.length > 0) lines.push('阶段完成自检：', ...stage.checklist.map((item, index) => `${index + 1}. ${item}`))
+    if (stage.evidenceRequired === true) lines.push('本阶段必须提供可复核的证据块（实际命令/输出/产物路径/判据）。')
+  }
+  if ((effective.selectionRules ?? '').trim() !== '') {
+    lines.push('', '蓝图选择与确认规则：', effective.selectionRules!.trim())
+  }
+  const templates = allowedTemplates(effective)
+  if (templates.length > 0) {
+    lines.push('', '可用完整模板（只能从中选择）：')
+    for (const template of templates) {
+      lines.push(
+        `- ${template.id}：${template.name}；端：${template.ends.map((end) => `${end.role}=${end.framework}`).join('，')}；资源：${template.resources.map((res) => res.key).join(', ') || '无'}`,
+      )
+    }
+  }
+  const endOptions = allowedEndOptions(effective)
+  if (endOptions.length > 0) {
+    lines.push('', '可用端选项池：')
+    for (const option of endOptions) {
+      lines.push(`- ${option.id}：${option.role} / ${option.framework}；资源：${option.resources.map((res) => res.key).join(', ') || '无'}`)
+    }
+  }
+  if ((effective.defaultResources ?? []).length > 0) {
+    lines.push('', '默认资源要求：' + (effective.defaultResources ?? []).map((res) => res.key).join(', '))
+  }
+  if ((effective.promptAppend ?? '').trim() !== '') lines.push('', '追加提示词：', effective.promptAppend!.trim())
+
+  // Upstream blueprint is offered as a draft the user/agent may confirm and reuse
+  // (never silently inherited).
+  if (node.data?.kind === 'chat') {
+    const candidates = upstreamChatCandidates(
+      {
+        nodes: instance.definitionSnapshot.nodes.map((item) => ({ id: item.id, data: { kind: item.data?.kind, label: item.data?.label } })),
+        edges: instance.definitionSnapshot.edges.map((edge) => ({ source: edge.source, target: edge.target, sourceHandle: edge.sourceHandle ?? undefined })),
+      },
+      node.id,
+    )
+    for (const candidate of candidates) {
+      const upstreamBp = frozenBlueprintOf(instance, candidate.id)
+      if (upstreamBp === undefined) continue
+      lines.push(
+        '',
+        `上游对话节点「${candidate.label}」已确认蓝图（revision ${upstreamBp.revision}，可作为初稿沿用；若采用仍需用户确认并走 confirm_project_blueprint 流程）：`,
+        JSON.stringify({ templateId: upstreamBp.templateId, source: upstreamBp.source, ends: upstreamBp.ends, resources: upstreamBp.resources.map((res) => res.key) }),
+      )
+      break
+    }
+  }
+  const tools = new Set(effective.tools ?? [])
+  if (tools.has('confirm_project_blueprint')) {
+    lines.push('', '可用工具：confirm_project_blueprint（写入蓝图；不经用户明确确认不得冻结）、provide_approval_resources（仅密钥引用）。')
+  }
+  lines.push('', '（上下文已注入。请等待用户开始对话或提出需求。）')
+  return lines.join('\n')
+}
+
+async function pushSessionContext(ctx: Context, sessionId: string, text: string): Promise<void> {
+  const controller = ctx.get('sessionController') as SessionControllerLike | undefined
+  if (typeof controller?.prompt !== 'function') return
+  try {
+    await controller.prompt(
+      {
+        requestId: `dsh-workflow-context-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        sessionId,
+        mode: 'queue',
+        content: [{ type: 'text', text }],
+      },
+      AbortSignal.timeout(120_000),
+    )
+  } catch {
+    /* context injection is best-effort */
+  }
+}
+
+function sessionTitleOf(session: SessionLike | undefined): string | undefined {
+  try {
+    const events = session?.snapshotEvents?.()
+    if (events === undefined) return undefined
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+      if (event?.type === 'session/title' && typeof event.data?.title === 'string' && event.data.title.trim() !== '') {
+        return event.data.title.trim()
+      }
+    }
+  } catch {
+    /* title is cosmetic */
+  }
+  return undefined
+}
+
+/** The preset a session actually runs under: recorded projection first, then durable header. */
+function recordedSessionPreset(
+  ctx: Context,
+  sessionId: string,
+  session: SessionLike | undefined,
+  agents: AgentsLike | undefined,
+): string | null {
+  try {
+    const registry = ctx.get('agentPresets') as { presetForSession?: (value: unknown) => string | null } | undefined
+    if (typeof registry?.presetForSession === 'function' && session !== undefined) {
+      const recorded = registry.presetForSession(session)
+      if (recorded !== null && recorded !== undefined) return recorded
+    }
+  } catch {
+    /* fall through to the durable header */
+  }
+  return session?.header?.agentPreset ?? agents?.get(sessionId)?.session?.header?.agentPreset ?? null
+}
+
 /** Nearest reachable upstream chat node of a review node. */
 function upstreamChatFor(instance: WorkflowInstance, reviewNodeId: string): WorkflowNode | undefined {
   const doc = instance.definitionSnapshot
@@ -3100,52 +3398,254 @@ function reviewInputsFor(instance: WorkflowInstance, reviewNodeId: string): { bl
   }
 }
 
-/** Walk nodes reachable from `start`; returns review node ids that need a pre-review. */
-function activateGateNodes(instance: WorkflowInstance, start: WorkflowNode[]): string[] {
+/**
+ * Walk nodes reachable from `start` in review-gate mode.
+ *
+ * Chat / review nodes are activated and STOP the synchronous walk (a gate
+ * waits for a human action), while every automatic node kind (trigger, code,
+ * agent, if, switch, loop, while, output) executes inline with the same
+ * semantics as the legacy graph runner. Returns review node ids that need a
+ * pre-review plus the instance, mutated in place.
+ */
+async function runGateAutomaticNodes(
+  ctx: Context,
+  instance: WorkflowInstance,
+  start: WorkflowNode[],
+  initialInput: string,
+): Promise<string[]> {
   const doc = instance.definitionSnapshot
   const byId = new Map(doc.nodes.map((node) => [node.id, node]))
-  const outgoing = new Map<string, string[]>()
-  for (const edge of doc.edges) {
-    const list = outgoing.get(edge.source) ?? []
-    list.push(edge.target)
-    outgoing.set(edge.source, list)
-  }
-  const queue = [...start]
-  const visited = new Set<string>()
+  const edgesFrom = (id: string): WorkflowEdge[] => doc.edges.filter((edge) => edge.source === id)
   const reviewIds: string[] = []
-  while (queue.length > 0) {
-    const node = queue.shift()
-    if (node === undefined || visited.has(node.id)) continue
-    visited.add(node.id)
-    const kind = node.data?.kind ?? ''
-    if (kind === 'note') continue
+  const visited = new Set<string>()
+  let budget = 0
+
+  const complete = (id: string, kind: string, patch: Partial<NodeInstanceState>, extra: Record<string, unknown> = {}): NodeInstanceState => {
+    const next = patchNodeState(instance, id, { ...patch, ...(patch.status === 'approved' || patch.status === 'skipped' ? {} : { status: 'approved' }) })
+    delete next.error
+    appendEvent(instance, 'node/completed', { nodeId: id, data: { kind, ...extra } })
+    return next
+  }
+
+  const executeNode = async (
+    id: string,
+    input: string,
+    ctxVisited: Set<string>,
+    stopAt?: string,
+  ): Promise<string> => {
+    if (!byId.has(id)) return input
+    if (id === stopAt) return input
+    if (ctxVisited.has(id)) return input
+    ctxVisited.add(id)
+    budget += 1
+    if (budget > 100_000) throw new Error('超过运行步数上限（可能死循环）')
+    const node = byId.get(id)!
+    const d = node.data
+    const kind = String(d.kind ?? '')
+    const startedAt = Date.now()
+
+    const fanOut = async (value: string): Promise<string> => {
+      let last = value
+      for (const edge of edgesFrom(id)) last = await executeNode(edge.target, value, ctxVisited, stopAt)
+      return last
+    }
+
+    const runLoopBody = async (iterateId: string, loopId: string, value: string): Promise<string> => {
+      if (iterateId === '') return value
+      return executeNode(iterateId, value, new Set(ctxVisited), loopId)
+    }
+
+    if (kind === 'note') {
+      patchNodeState(instance, id, { status: 'skipped' })
+      return input
+    }
     if (kind === 'chat') {
-      const prev = nodeStateOf(instance, node.id)
-      const next = patchNodeState(instance, node.id, { status: prev.status === 'changes_requested' ? 'changes_requested' : 'working' })
+      const prev = nodeStateOf(instance, id)
+      const next = patchNodeState(instance, id, {
+        status: prev.status === 'changes_requested' ? 'changes_requested' : 'working',
+      })
       delete next.error
-      appendEvent(instance, 'node/activated', { nodeId: node.id, data: { kind: 'chat' } })
-      continue
+      appendEvent(instance, 'node/activated', { nodeId: id, data: { kind: 'chat' } })
+      return input
     }
     if (kind === 'review') {
-      const next = patchNodeState(instance, node.id, { status: 'in_review' })
+      const next = patchNodeState(instance, id, { status: 'in_review' })
       delete next.error
       delete next.preReview
-      reviewIds.push(node.id)
-      appendEvent(instance, 'node/activated', { nodeId: node.id, data: { kind: 'review' } })
-      continue
+      reviewIds.push(id)
+      appendEvent(instance, 'node/activated', { nodeId: id, data: { kind: 'review' } })
+      return input
     }
-    if (kind === 'trigger' || kind === 'schedule' || kind === 'listen' || kind === 'output') {
-      patchNodeState(instance, node.id, { status: 'approved' })
-      appendEvent(instance, 'node/completed', { nodeId: node.id, data: { kind } })
-      for (const target of outgoing.get(node.id) ?? []) {
-        const nextNode = byId.get(target)
-        if (nextNode !== undefined) queue.push(nextNode)
+    if (kind === 'trigger' || kind === 'schedule' || kind === 'listen') {
+      const value = input !== '' ? input : (typeof d.text === 'string' ? d.text : '')
+      complete(id, kind, { output: value })
+      return fanOut(value)
+    }
+    if (kind === 'output') {
+      const template = (d.template ?? '').trim() !== '' ? d.template! : '{{result}}'
+      const rendered = renderTemplateHost(template, { result: input })
+      complete(id, kind, { output: rendered })
+      return fanOut(rendered)
+    }
+    if (kind === 'if') {
+      const ok = evalConditionHost(d.condition ?? '', input)
+      complete(id, kind, { output: String(ok) })
+      const want = ok ? 'true' : 'false'
+      const edge = edgesFrom(id).find((item) => (item.sourceHandle ?? 'true') === want)
+      return edge === undefined ? input : executeNode(edge.target, input, ctxVisited, stopAt)
+    }
+    if (kind === 'switch') {
+      const value = evalExprHost(d.condition ?? '', input)
+      complete(id, kind, { output: String(value) })
+      const cases = (d.cases ?? '').split(',').map((item) => item.trim()).filter(Boolean)
+      const text = String(value)
+      let edge = edgesFrom(id).find(
+        (item) => typeof item.sourceHandle === 'string' && cases.includes(item.sourceHandle) && item.sourceHandle === text,
+      )
+      if (edge === undefined) edge = edgesFrom(id).find((item) => item.sourceHandle === 'default')
+      return edge === undefined ? input : executeNode(edge.target, input, ctxVisited, stopAt)
+    }
+    if (kind === 'loop' || kind === 'while') {
+      const loopId = id
+      const iterateEdge = edgesFrom(id).find((item) => item.sourceHandle === 'iterate')
+      const maxIters = parseInt(d.maxIters ?? '', 10) || 100
+      const collect = Boolean(d.collect)
+      const results: string[] = []
+      let count = 0
+      let value = input
+      if (kind === 'loop') {
+        let items: unknown[] = []
+        if ((d.mode ?? 'items') === 'count') {
+          const times = parseInt(d.count ?? '', 10) || 0
+          items = Array.from({ length: times }, (_, index) => String(index + 1))
+        } else {
+          const arr = evalExprHost(d.itemsExpr ?? '', input)
+          items = Array.isArray(arr) ? arr : []
+        }
+        for (const item of items) {
+          if (count >= maxIters) break
+          count += 1
+          const text = typeof item === 'string' ? item : JSON.stringify(item)
+          const result = await runLoopBody(iterateEdge?.target ?? '', loopId, text)
+          if (collect) results.push(result)
+          value = result
+        }
+      } else {
+        let condition = input
+        while (true) {
+          if (count >= maxIters) break
+          if (!evalConditionHost(d.condition ?? '', condition)) break
+          count += 1
+          const result = await runLoopBody(iterateEdge?.target ?? '', loopId, condition)
+          condition = result
+          if (collect) results.push(result)
+          value = condition
+        }
       }
-      continue
+      const finalValue = collect ? JSON.stringify(results) : String(value)
+      complete(id, kind, { output: finalValue })
+      const doneEdge = edgesFrom(id).find((item) => item.sourceHandle === 'done' || item.sourceHandle === undefined)
+      return doneEdge === undefined ? finalValue : executeNode(doneEdge.target, finalValue, ctxVisited, stopAt)
     }
-    patchNodeState(instance, node.id, { status: 'failed', error: `review-gate 流程暂不支持自动节点：${kind || 'unknown'}` })
-    appendEvent(instance, 'node/failed', { nodeId: node.id, data: { kind, error: 'unsupported-in-review-gate' } })
+    if (kind === 'code' || kind === 'agent') {
+      const onError = d.onError === 'continue' ? 'continue' : 'stop'
+      const parseCount = (raw: string | undefined, max: number): number => {
+        const value = Number.parseInt(raw ?? '', 10)
+        return Number.isFinite(value) && value > 0 ? Math.min(max, value) : 0
+      }
+      const retries = parseCount(d.retries, 5)
+      const retryDelayMs = parseCount(d.retryDelayMs, 10_000)
+      let lastError = ''
+      let output = ''
+      let logs: string[] = []
+      let succeeded = false
+      for (let attempt = 0; attempt <= retries; attempt += 1) {
+        if (attempt > 0 && retryDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
+        if (kind === 'code') {
+          const ts = makeTimeoutSignal(d.timeout)
+          try {
+            const scriptResult = await runScriptCode(d.code ?? '', input, ts.signal)
+            const scriptLogs = scriptResult.logs ?? []
+            const scriptValue = typeof scriptResult.value === 'string' ? scriptResult.value : ''
+            logs = scriptLogs
+            if (scriptResult.error !== undefined) throw new Error(scriptResult.error.message)
+            output = scriptValue !== '' ? scriptValue : scriptLogs.join('\n')
+            lastError = ''
+            succeeded = true
+            break
+          } catch (error) {
+            lastError = ts.isTimeout() ? '运行超时' : (error instanceof Error ? error.message : String(error))
+          } finally {
+            ts.clear()
+          }
+        } else {
+          const agents = ctx.get('agents') as AgentsLike | undefined
+          const subagents = ctx.get('subagents') as SubagentsLike | undefined
+          const ts = makeTimeoutSignal(d.timeout)
+          try {
+            if (agents === undefined || subagents === undefined) throw new Error('agent/subagent services unavailable on this host')
+            const runner = await ensureRunner(ctx, instance.workspaceId ?? instance.definitionSnapshot.executionWorkspaceId ?? null)
+            const prompt = [input.trim(), (d.prompt ?? '').trim()].filter(Boolean).join('\n\n')
+            const delegated = await delegateToSubagent(
+              subagents,
+              runner.agent,
+              prompt,
+              d.label ?? 'workflow-agent',
+              parseAgentOptions(d.model),
+              ts.signal,
+            )
+            if (ts.isTimeout()) throw new Error('运行超时')
+            if (delegated.error !== undefined && delegated.error !== '') throw new Error(delegated.error)
+            output = delegated.output
+            lastError = ''
+            succeeded = true
+            break
+          } catch (error) {
+            lastError = error instanceof Error ? error.message : String(error)
+          } finally {
+            ts.clear()
+          }
+        }
+      }
+      if (succeeded) {
+        patchNodeState(instance, id, {
+          status: 'approved',
+          output,
+          logs,
+          durationMs: Date.now() - startedAt,
+        })
+        const next = nodeStateOf(instance, id)
+        delete next.error
+        appendEvent(instance, 'node/completed', { nodeId: id, data: { kind, durationMs: Date.now() - startedAt } })
+        return fanOut(output)
+      }
+      if (onError === 'continue') {
+        patchNodeState(instance, id, {
+          status: 'skipped',
+          output: '',
+          logs,
+          durationMs: Date.now() - startedAt,
+          error: lastError || '节点执行失败',
+        })
+        appendEvent(instance, 'node/completed', { nodeId: id, data: { kind, continuedAfterError: true, error: lastError } })
+        return fanOut('')
+      }
+      patchNodeState(instance, id, {
+        status: 'failed',
+        output: '',
+        logs,
+        durationMs: Date.now() - startedAt,
+        error: lastError || '节点执行失败',
+      })
+      appendEvent(instance, 'node/failed', { nodeId: id, data: { kind, error: lastError || '节点执行失败' } })
+      return input
+    }
+    patchNodeState(instance, id, { status: 'failed', error: `review-gate 流程暂不支持该节点：${kind || 'unknown'}` })
+    appendEvent(instance, 'node/failed', { nodeId: id, data: { kind, error: 'unsupported-in-review-gate' } })
+    return input
   }
+
+  for (const node of start) await executeNode(node.id, initialInput, visited)
   return reviewIds
 }
 
@@ -3186,8 +3686,26 @@ function queueReviewPreReview(ctx: Context, instanceId: string, nodeId: string):
 
 async function startReviewGateLocked(ctx: Context, instance: WorkflowInstance): Promise<WorkflowInstance> {
   const doc = instance.definitionSnapshot
+  const previousStates = instance.nodeStates
   instance.status = 'running'
   instance.nodeStates = initialNodeStates(doc)
+  for (const node of doc.nodes) {
+    if (!isReviewGateNode(node)) continue
+    const prior = previousStates[node.id]
+    if (prior?.effectivePresetConfig === undefined) continue
+    instance.nodeStates[node.id] = {
+      ...instance.nodeStates[node.id],
+      effectivePresetConfig: prior.effectivePresetConfig,
+      ...(prior.derivedPresetId === undefined ? {} : { derivedPresetId: prior.derivedPresetId }),
+      ...(prior.conversations === undefined ? {} : { conversations: prior.conversations }),
+      ...(prior.activeConversationId === undefined ? {} : { activeConversationId: prior.activeConversationId }),
+    }
+  }
+  for (const node of doc.nodes) {
+    if (isReviewGateNode(node) && instance.nodeStates[node.id]?.effectivePresetConfig === undefined) {
+      storeNodePresetSnapshot(instance, node)
+    }
+  }
   instance.currentNodeIds = []
   instance.updatedAt = new Date().toISOString()
   instance.revision += 1
@@ -3195,7 +3713,7 @@ async function startReviewGateLocked(ctx: Context, instance: WorkflowInstance): 
   const hasIncoming = new Set(doc.edges.map((edge) => edge.target))
   let entries = doc.nodes.filter((node) => !hasIncoming.has(node.id))
   if (entries.length === 0) entries = doc.nodes.slice(0, 1)
-  const reviewIds = activateGateNodes(instance, entries)
+  const reviewIds = await runGateAutomaticNodes(ctx, instance, entries, instanceInputString(instance.input))
   refreshGateInstanceStatus(instance)
   writeInstance(instance)
   pruneInstances()
@@ -3209,13 +3727,19 @@ async function runReviewPreReview(ctx: Context, instanceId: string, nodeId: stri
     if (instance === undefined) return undefined
     const node = planNodeById(instance, nodeId)
     if (node === undefined || node.data?.kind !== 'review') return undefined
+    const effective = effectivePresetOf(instance, node)
     const state = nodeStateOf(instance, nodeId)
     if (state.status !== 'in_review') return undefined
+    const stage = effective === undefined
+      ? undefined
+      : stageOfPreset(effective, typeof node.data.stageKey === 'string' ? node.data.stageKey : undefined)
     const inputs = reviewInputsFor(instance, nodeId)
     const defs = reviewResourceDefs(instance, node)
     const missing = resourceMissingOf(defs, state.resourceValues)
     const prompt = buildPreReviewPrompt({
       nodePrompt: typeof node.data.prompt === 'string' ? node.data.prompt : '',
+      ...(stage === undefined ? {} : { stage }),
+      ...(effective?.stagePrompt === undefined ? {} : { stagePrompt: effective.stagePrompt }),
       ...(node.data.useStructuredConfig === true && node.data.criteria !== undefined ? { structuredCriteria: node.data.criteria as Record<string, boolean> } : {}),
       ...(defs.length > 0 ? { resources: defs } : {}),
       resourceValues: state.resourceValues ?? {},
@@ -3299,7 +3823,12 @@ async function runReviewPreReview(ctx: Context, instanceId: string, nodeId: stri
 }
 
 /** Move a chat/review node's success downstream (called before the instance is written). */
-function activateGateSuccessors(ctx: Context, instance: WorkflowInstance, sourceNodeId: string): void {
+async function activateGateSuccessors(
+  ctx: Context,
+  instance: WorkflowInstance,
+  sourceNodeId: string,
+  output: string,
+): Promise<void> {
   const doc = instance.definitionSnapshot
   const byId = new Map(doc.nodes.map((node) => [node.id, node]))
   const next: WorkflowNode[] = []
@@ -3308,7 +3837,7 @@ function activateGateSuccessors(ctx: Context, instance: WorkflowInstance, source
     const target = byId.get(edge.target)
     if (target !== undefined) next.push(target)
   }
-  const reviewIds = activateGateNodes(instance, next)
+  const reviewIds = await runGateAutomaticNodes(ctx, instance, next, output)
   refreshGateInstanceStatus(instance)
   for (const id of reviewIds) queueReviewPreReview(ctx, instance.id, id)
 }
@@ -3544,7 +4073,18 @@ async function applyInstanceAction(
       delete next.error
       delete next.feedback
       appendEvent(instance, 'chat/submitted', { nodeId, data: { summarySessionIds, ...(note === undefined ? {} : { note }) } })
-      activateGateSuccessors(ctx, instance, nodeId)
+      const chatOutput = JSON.stringify({
+        nodeId,
+        label: node.data?.label ?? nodeId,
+        status: 'approved',
+        summarySessionIds,
+        ...(note === undefined ? {} : { note }),
+        blueprint: frozenBlueprintOf(instance, nodeId) ?? null,
+        conversations: conversations
+          .filter((conv) => conv.includeInSummary !== false)
+          .map((conv) => ({ sessionId: conv.sessionId, title: conv.title })),
+      })
+      await activateGateSuccessors(ctx, instance, nodeId, chatOutput)
       instance.revision += 1
       instance.updatedAt = new Date().toISOString()
       writeInstance(instance)
@@ -3568,6 +4108,23 @@ async function applyInstanceAction(
       const comment = typeof payload.comment === 'string' ? payload.comment.trim() : ''
       const extraIssues = Array.isArray(payload.issues) ? payload.issues.filter((item): item is string => typeof item === 'string') : []
       const now = new Date().toISOString()
+      if (verdict === 'revise') {
+        const effective = effectivePresetOf(instance, node)
+        const maxRounds = effectiveMaxRounds(node, effective)
+        const roundCount = (state.rounds ?? []).length
+        if (maxRounds > 0 && roundCount >= maxRounds) {
+          return remember({
+            status: 409,
+            body: {
+              error: `已达最大返工轮数（${maxRounds}），请人工确认通过或终止实例`,
+              code: 'max-rounds',
+              maxRounds,
+              rounds: roundCount,
+              instance,
+            },
+          })
+        }
+      }
       const confirmation = {
         confirmedBy: 'user' as const,
         confirmedAt: now,
@@ -3580,7 +4137,18 @@ async function applyInstanceAction(
       if (verdict === 'pass') {
         const next = patchNodeState(instance, nodeId, { status: 'approved' })
         delete next.error
-        activateGateSuccessors(ctx, instance, nodeId)
+        const passedInputs = reviewInputsFor(instance, nodeId)
+        const reviewOutput = JSON.stringify({
+          nodeId,
+          label: node.data?.label ?? nodeId,
+          status: 'approved',
+          verdict: 'pass',
+          summary: typeof preReview.summary === 'string' ? preReview.summary : '',
+          issues: Array.isArray(preReview.issues) ? preReview.issues : [],
+          blueprint: passedInputs.blueprint ?? null,
+          blueprintRevision: preReview.blueprintRevision ?? passedInputs.blueprint?.revision ?? null,
+        })
+        await activateGateSuccessors(ctx, instance, nodeId, reviewOutput)
       } else {
         const resolved = resolveRevertTargetNodeId(
           {
@@ -3615,6 +4183,7 @@ async function applyInstanceAction(
           round: rounds.length + 1,
           reviewNodeId: nodeId,
           targetNodeId: targetId,
+          inputArtifact: inputs.summary,
           blueprintRevision: preReview.blueprintRevision ?? inputs.blueprint?.revision ?? null,
           blueprintSnapshot: inputs.blueprint ?? null,
           preReview,
@@ -3694,6 +4263,172 @@ async function applyInstanceAction(
       return remember({ status: 200, body: { ok: true, instance, missing: normalized.missing } })
     }
 
+    if (action === 'list-sessions') {
+      const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined || !isReviewGateNode(node)) {
+        return remember({ status: 400, body: { error: 'nodeId 必须是对话或审批节点', instance } })
+      }
+      const resolved = resolutionForInstanceNode(instance, node)
+      if (resolved.preset === undefined || !resolved.resolution.ok) {
+        return remember({ status: 400, body: { error: resolved.resolution.errors.join('；'), instance } })
+      }
+      let workspaceId = typeof payload.workspaceId === 'string' && payload.workspaceId.trim() !== ''
+        ? payload.workspaceId.trim()
+        : (instance.workspaceId ?? instance.definitionSnapshot.executionWorkspaceId ?? '')
+      if (workspaceId === '') {
+        const fallback = await ensureDefaultWorkspace(ctx)
+        workspaceId = fallback?.id ?? ''
+      }
+      const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
+      const workspace = workspaceId === '' ? undefined : registry?.get(workspaceId)
+      if (workspace === undefined) return remember({ status: 404, body: { error: '执行工作区不存在', instance } })
+      const sessionsCtx = ctx.get('sessions') as SessionsLike | undefined
+      const agents = ctx.get('agents') as AgentsLike | undefined
+      const archived = archivedSessionIds()
+      const basePresetId = resolved.resolution.effective.presetId
+      const targetPresetId = resolved.resolution.derivedPresetId ?? basePresetId
+      const rows: Array<{ sessionId: string; title: string; presetId: string | null }> = []
+      for (const raw of workspace.sessionIds ?? []) {
+        if (typeof raw !== 'string' || raw === '') continue
+        if (archived !== undefined && archived.has(raw)) continue
+        const session = sessionsCtx?.get(raw)
+        const presetId = recordedSessionPreset(ctx, raw, session, agents)
+        rows.push({ sessionId: raw, title: sessionTitleOf(session) ?? raw, presetId })
+      }
+      return remember({
+        status: 200,
+        body: {
+          ok: true,
+          workspaceId,
+          basePresetId,
+          targetPresetId,
+          ...(resolved.resolution.derivedPresetId === undefined ? {} : { derivedPresetId: resolved.resolution.derivedPresetId }),
+          sessions: rows,
+        },
+      })
+    }
+
+    if (action === 'attach-conversation') {
+      const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined || !isReviewGateNode(node)) {
+        return remember({ status: 400, body: { error: 'nodeId 必须是对话或审批节点', instance } })
+      }
+      const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId.trim() : ''
+      if (sessionId === '') return remember({ status: 400, body: { error: 'sessionId is required', instance } })
+      const resolved = resolutionForInstanceNode(instance, node)
+      if (resolved.preset === undefined || !resolved.resolution.ok) {
+        return remember({ status: 400, body: { error: resolved.resolution.errors.join('；'), instance } })
+      }
+      let workspaceId = typeof payload.workspaceId === 'string' && payload.workspaceId.trim() !== ''
+        ? payload.workspaceId.trim()
+        : (instance.workspaceId ?? instance.definitionSnapshot.executionWorkspaceId ?? '')
+      if (workspaceId === '') {
+        const fallback = await ensureDefaultWorkspace(ctx)
+        workspaceId = fallback?.id ?? ''
+      }
+      const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
+      if (registry === undefined) return remember({ status: 503, body: { error: 'workspaceRegistry unavailable on this host', instance } })
+      const workspace = registry.get(workspaceId)
+      if (workspace === undefined) return remember({ status: 404, body: { error: '执行工作区不存在', instance } })
+      if (Array.isArray(workspace.sessionIds) && !workspace.sessionIds.some((item) => item === sessionId)) {
+        return remember({ status: 409, body: { error: '所选会话不属于该节点的执行工作区', code: 'workspace-mismatch', instance } })
+      }
+      const binding = locateSessionBinding(sessionId)
+      if (binding !== undefined && (binding.instanceId !== instance.id || binding.nodeId !== nodeId)) {
+        return remember({ status: 409, body: { error: '该会话已绑定到另一个工作流节点，不能重复绑定', code: 'session-already-bound', instance } })
+      }
+      const state = nodeStateOf(instance, nodeId)
+      if ((state.conversations ?? []).some((conv) => conv.sessionId === sessionId)) {
+        return remember({ status: 409, body: { error: '该会话已绑定到当前节点', code: 'session-already-attached', instance } })
+      }
+      const sessionsCtx = ctx.get('sessions') as SessionsLike | undefined
+      const agents = ctx.get('agents') as AgentsLike | undefined
+      const session = sessionsCtx?.get(sessionId)
+      const recorded = recordedSessionPreset(ctx, sessionId, session, agents)
+      const basePresetId = resolved.resolution.effective.presetId
+      const derivedId = resolved.resolution.derivedPresetId
+      let presetApplied: 'full' | 'base-only' = 'full'
+      if (derivedId !== undefined) {
+        if (recorded === derivedId) {
+          presetApplied = 'full'
+        } else if (recorded === basePresetId || recorded === null) {
+          if (payload.allowBaseOnly !== true) {
+            return remember({
+              status: 409,
+              body: {
+                error: '当前会话预设与节点宿主组成覆盖不一致：需新建会话以应用覆盖，或继续使用原会话（不应用宿主组成覆盖）',
+                code: 'preset-mismatch',
+                basePresetId,
+                derivedPresetId: derivedId,
+                canCreateNew: true,
+                instance,
+              },
+            })
+          }
+          presetApplied = 'base-only'
+        } else {
+          return remember({
+            status: 409,
+            body: {
+              error: '该会话的预设与节点预设不相关：仅可选择节点预设或其派生预设，或先调整节点预设',
+              code: 'preset-unsupported',
+              basePresetId,
+              derivedPresetId: derivedId,
+              instance,
+            },
+          })
+        }
+      } else if (recorded !== null && recorded !== basePresetId) {
+        return remember({
+          status: 409,
+          body: {
+            error: '该会话的预设与节点预设不一致：仅可选择节点预设或其派生预设，或先调整节点预设',
+            code: 'preset-unsupported',
+            basePresetId,
+            instance,
+          },
+        })
+      }
+      const title = typeof payload.title === 'string' && payload.title.trim() !== ''
+        ? payload.title.trim().slice(0, 80)
+        : (sessionTitleOf(session) ?? sessionId)
+      const conversation: InstanceConversation = {
+        sessionId,
+        title,
+        presetId: recorded ?? basePresetId,
+        source: 'existing',
+        workspaceId,
+        includeInSummary: true,
+        presetApplied,
+      }
+      const conversations = [...(state.conversations ?? []), conversation]
+      const next = patchNodeState(instance, nodeId, {
+        conversations,
+        activeConversationId: state.activeConversationId ?? sessionId,
+        effectivePresetConfig: resolved.resolution.effective as unknown as Record<string, unknown>,
+        ...(derivedId === undefined ? {} : { derivedPresetId: derivedId }),
+      })
+      if (node.data?.kind === 'chat' && next.status === 'pending') next.status = 'working'
+      appendEvent(instance, 'conversation/attached', {
+        nodeId,
+        data: {
+          sessionId,
+          title,
+          presetId: conversation.presetId,
+          workspaceId,
+          presetApplied,
+          ...(derivedId === undefined ? {} : { derivedPresetId: derivedId, basePresetId }),
+        },
+      })
+      if (instance.status !== 'idle') refreshGateInstanceStatus(instance)
+      instance.revision += 1
+      instance.updatedAt = new Date().toISOString()
+      writeInstance(instance)
+      return remember({ status: 200, body: { ok: true, instance, conversation } })
+    }
+
     if (action === 'add-conversation') {
       const nodeId = typeof body.nodeId === 'string' ? body.nodeId : ''
       const node = planNodeById(instance, nodeId)
@@ -3701,11 +4436,11 @@ async function applyInstanceAction(
         return remember({ status: 400, body: { error: 'nodeId 必须是对话或审批节点', instance } })
       }
       const state = nodeStateOf(instance, nodeId)
-      const resolution = resolvePreset(
-        presetById(typeof node.data?.presetId === 'string' ? node.data.presetId : undefined),
-        node.data?.presetOverrides,
-        typeof node.data?.stageKey === 'string' ? node.data.stageKey : undefined,
-      )
+      const resolved = resolutionForInstanceNode(instance, node)
+      if (resolved.preset === undefined) {
+        return remember({ status: 400, body: { error: resolved.resolution.errors.join('；'), instance } })
+      }
+      const resolution = resolved.resolution
       if (!resolution.ok) return remember({ status: 400, body: { error: resolution.errors.join('；'), instance } })
       const controller = ctx.get('sessionController') as SessionControllerLike | undefined
       if (controller === undefined) return remember({ status: 503, body: { error: 'sessionController unavailable on this host', instance } })
@@ -3717,10 +4452,12 @@ async function applyInstanceAction(
         workspaceId = fallback?.id ?? ''
       }
       if (workspaceId === '') return remember({ status: 400, body: { error: '没有可用的执行工作区', instance } })
-      const basePresetId = resolution.effective.presetId
+      const derived = await ensureDerivedPreset(ctx, resolution, resolved.preset)
+      if (!derived.ok) return remember({ status: 502, body: { error: derived.error, instance } })
+      const sessionPresetId = derived.id
       let created: { sessionId: string; agentPreset?: string }
       try {
-        created = await controller.create({ workspaceId, agentPreset: basePresetId })
+        created = await controller.create({ workspaceId, agentPreset: sessionPresetId })
       } catch (error) {
         return remember({ status: 502, body: { error: `创建会话失败：${error instanceof Error ? error.message : String(error)}`, instance } })
       }
@@ -3736,11 +4473,11 @@ async function applyInstanceAction(
       const conversation: InstanceConversation = {
         sessionId: created.sessionId,
         title,
-        presetId: basePresetId,
+        presetId: created.agentPreset ?? sessionPresetId,
         source: 'created',
         workspaceId,
         includeInSummary: true,
-        ...(resolution.hostOverrideKeys.length > 0 ? { presetApplied: 'base-only' as const } : {}),
+        presetApplied: 'full' as const,
       }
       conversations.push(conversation)
       const next = patchNodeState(instance, nodeId, {
@@ -3752,12 +4489,20 @@ async function applyInstanceAction(
       if (node.data?.kind === 'chat' && next.status === 'pending') next.status = 'working'
       appendEvent(instance, 'conversation/created', {
         nodeId,
-        data: { sessionId: created.sessionId, title, presetId: basePresetId, workspaceId, ...(resolution.derivedPresetId === undefined ? {} : { derivedPresetId: resolution.derivedPresetId }) },
+        data: {
+          sessionId: created.sessionId,
+          title,
+          presetId: conversation.presetId,
+          workspaceId,
+          ...(resolution.derivedPresetId === undefined ? {} : { derivedPresetId: resolution.derivedPresetId, basePresetId: resolution.effective.presetId }),
+          overriddenKeys: resolution.overriddenKeys,
+        },
       })
       if (instance.status !== 'idle') refreshGateInstanceStatus(instance)
       instance.revision += 1
       instance.updatedAt = new Date().toISOString()
       writeInstance(instance)
+      void pushSessionContext(ctx, created.sessionId, buildSessionContext(instance, node, resolution.effective))
       return remember({ status: 200, body: { ok: true, instance, conversation } })
     }
 
@@ -3982,11 +4727,70 @@ function backfillScheduleAnchors(now = new Date()): void {
 /* --------------------------- capability report --------------------------- */
 
 /** Every route this plugin owns; reported by the health probe. */
+/** Waiting instances that need a human decision (approval, blueprint confirmation, failed node). */
+function instanceAttentionReport(): {
+  items: Array<Record<string, unknown>>
+  count: number
+} {
+  const items: Array<Record<string, unknown>> = []
+  const now = Date.now()
+  for (const instance of listInstanceRecords()) {
+    if (instance.status !== 'waiting') continue
+    let found = false
+    for (const [nodeId, state] of Object.entries(instance.nodeStates)) {
+      const node = planNodeById(instance, nodeId)
+      if (node === undefined) continue
+      const label = node.data?.label ?? nodeId
+      const kind = node.data?.kind ?? ''
+      const blueprint = state.blueprint as { status?: string } | undefined
+      let reason: string | undefined
+      if (kind === 'review' && state.status === 'in_review' && state.preReview !== undefined && state.confirmation === undefined) {
+        const pre = state.preReview as { error?: string }
+        if (pre.error === undefined) reason = 'review-pending-confirmation'
+      } else if (kind === 'chat' && blueprint?.status === 'pending_confirmation') {
+        reason = 'blueprint-pending-confirmation'
+      } else if (state.status === 'changes_requested') {
+        reason = 'changes-requested'
+      } else if (state.status === 'failed') {
+        reason = 'node-failed'
+      }
+      if (reason === undefined) continue
+      found = true
+      const updated = Date.parse(instance.updatedAt)
+      items.push({
+        instanceId: instance.id,
+        instanceName: instance.name,
+        workflowName: instance.workflowName,
+        nodeId,
+        label,
+        kind,
+        reason,
+        since: instance.updatedAt,
+        ...(Number.isFinite(updated) ? { ageMs: Math.max(0, now - updated) } : {}),
+      })
+    }
+    if (!found && instance.currentNodeIds.length > 0) {
+      items.push({
+        instanceId: instance.id,
+        instanceName: instance.name,
+        workflowName: instance.workflowName,
+        nodeId: instance.currentNodeIds[0],
+        label: instance.currentNodeIds[0],
+        kind: '',
+        reason: 'waiting',
+        since: instance.updatedAt,
+      })
+    }
+  }
+  return { items, count: items.length }
+}
+
 const ROUTES = [
   '/dsh-workflow/run',
   '/dsh-workflow/run-agent',
   '/dsh-workflow/instances',
   '/dsh-workflow/instances/list',
+  '/dsh-workflow/instances/attention',
   '/dsh-workflow/instances/detail',
   '/dsh-workflow/instances/import',
   '/dsh-workflow/instances/action',
@@ -4014,6 +4818,8 @@ const ROUTES = [
   '/dsh-workflow/run-detail',
   '/dsh-workflow/record-run',
   '/dsh-workflow/health',
+  '/dsh-workflow/presets',
+  '/dsh-workflow/presets/detail',
 ]
 
 /**
@@ -4090,10 +4896,13 @@ async function runnerReport(ctx: Context): Promise<Record<string, unknown>> {
 
 /** Review-gate capability snapshot: preset availability and tool bridge state. */
 async function reviewGateReport(ctx: Context): Promise<Record<string, unknown>> {
+  const catalog = loadPresetCatalog()
   const out: Record<string, unknown> = {
     defaultPreset: 'developer-mode',
     presetAvailable: false,
     toolsBridge: isReviewToolHandlerInstalled(),
+    derivedPresets: derivedPresetIds(),
+    presetDiagnostics: catalog.diagnostics,
   }
   try {
     const registry = ctx.get('agentPresets') as
@@ -4198,11 +5007,8 @@ function attachReviewToolHandler(ctx: Context): void {
         if (node.data?.kind !== 'chat') {
           return { ok: false, status: 'error', errors: ['confirm_project_blueprint 只能在对话节点会话中调用'] }
         }
-        const resolution = resolvePreset(
-          presetById(typeof node.data?.presetId === 'string' ? node.data.presetId : undefined),
-          node.data?.presetOverrides,
-          typeof node.data?.stageKey === 'string' ? node.data.stageKey : undefined,
-        )
+        const resolved = resolutionForInstanceNode(instance, node)
+        const resolution = resolved.resolution
         if (!resolution.ok) return { ok: false, status: 'error', errors: resolution.errors }
         const rawBlueprint = call.args.blueprint
         const blueprintInput = rawBlueprint !== null && typeof rawBlueprint === 'object' && !Array.isArray(rawBlueprint)
@@ -4216,6 +5022,10 @@ function attachReviewToolHandler(ctx: Context): void {
         )
         if (!validated.ok || validated.draft === undefined) return { ok: false, status: 'error', errors: validated.errors }
         const prior = state.blueprint as ProjectBlueprint | undefined
+        const sameContent = prior !== undefined && prior !== null && blueprintComparable(prior) === blueprintComparable(validated.draft as ProjectBlueprint)
+        if (prior !== undefined && prior !== null && prior.status === 'frozen' && sameContent) {
+          return { ok: true, status: 'frozen', revision: prior.revision, idempotent: true }
+        }
         const revision = prior === undefined || prior === null ? 1 : prior.status === 'frozen' ? prior.revision + 1 : prior.revision
         const confirmationRaw = call.args.confirmation
         const confirmation = confirmationRaw !== null && typeof confirmationRaw === 'object' && !Array.isArray(confirmationRaw)
@@ -4280,6 +5090,24 @@ function attachReviewToolHandler(ctx: Context): void {
   })
 }
 
+/** Re-register derived presets recorded by waiting instances after a host restart. */
+async function rehydrateDerivedPresets(ctx: Context): Promise<void> {
+  const seen = new Set<string>()
+  for (const instance of listInstanceRecords()) {
+    for (const state of Object.values(instance.nodeStates)) {
+      const derivedId = state.derivedPresetId
+      const effective = state.effectivePresetConfig as unknown as EffectivePresetConfig | undefined
+      if (typeof derivedId !== 'string' || derivedId === '' || effective === undefined || effective === null) continue
+      if (seen.has(derivedId)) continue
+      seen.add(derivedId)
+      const ensured = await ensureDerivedPresetFromEffective(ctx, derivedId, effective)
+      if (!ensured.ok) {
+        console.warn(`[dsh-workflow] failed to rehydrate derived preset ${derivedId}: ${ensured.error}`)
+      }
+    }
+  }
+}
+
 export function apply(ctx: Context) {
   // `inject: ['webServer']` guarantees this is present when apply runs.
   const webServer = (ctx as unknown as { webServer: WebServerLike }).webServer
@@ -4327,6 +5155,10 @@ export function apply(ctx: Context) {
               if (doc === undefined) return sendJson(response, 404, { error: 'workflow not found' })
             }
             if (doc === undefined) return sendJson(response, 400, { error: 'workflowId or doc is required' })
+            const instanceReviewGateErrors = validateReviewGateDocument(doc)
+            if (instanceReviewGateErrors.length > 0) {
+              return sendJson(response, 400, { error: instanceReviewGateErrors.join('；'), errors: instanceReviewGateErrors })
+            }
             const requestedTrigger = body?.trigger === 'webhook' ? 'webhook' : 'manual'
             const requestId = typeof body?.requestId === 'string' && body.requestId !== '' ? body.requestId : undefined
             const explicitWorkspaceId =
@@ -4348,6 +5180,28 @@ export function apply(ctx: Context) {
               ...(body?.input === undefined ? {} : { input: body.input }),
             })
             sendJson(response, 200, { ok: true, instanceId: instance.id, instance })
+          } catch (err) {
+            sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/instances/attention',
+        handler: async (request, response) => {
+          if (request.method !== 'GET' && request.method !== 'POST') {
+            response.writeHead(405, { allow: 'GET, POST' })
+            response.end()
+            return
+          }
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const report = instanceAttentionReport()
+            sendJson(response, 200, { ok: true, ...report })
           } catch (err) {
             sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
           }
@@ -4531,6 +5385,94 @@ export function apply(ctx: Context) {
       }),
     )
 
+    // --- presets: built-in developer-mode + user presets.json overrides ---
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/presets',
+        handler: async (request, response) => {
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            if (request.method === 'GET') {
+              const catalog = loadPresetCatalog()
+              return sendJson(response, 200, {
+                ok: true,
+                presets: catalog.presets,
+                diagnostics: catalog.diagnostics,
+              })
+            }
+            if (request.method !== 'POST') {
+              response.writeHead(405, { allow: 'GET, POST' })
+              response.end()
+              return
+            }
+            const body = (await readJsonBody(request, 1024 * 1024)) as
+              | {
+                  presetId?: unknown
+                  edit?: unknown
+                  reset?: unknown
+                  confirmAllowCustomTemplate?: unknown
+                }
+              | undefined
+            const presetId = typeof body?.presetId === 'string' && body.presetId.trim() !== '' ? body.presetId.trim() : 'developer-mode'
+            if (body?.reset === true) {
+              clearPresetEdit(presetId)
+              const catalog = loadPresetCatalog()
+              return sendJson(response, 200, { ok: true, presets: catalog.presets, diagnostics: catalog.diagnostics })
+            }
+            const edit = body?.edit
+            if (edit === null || typeof edit !== 'object' || Array.isArray(edit)) {
+              return sendJson(response, 400, { error: 'edit 必须是对象' })
+            }
+            const current = loadPresetById(presetId)
+            if (current.preset === undefined) return sendJson(response, 404, { error: current.error ?? 'preset not found' })
+            const editRecord = edit as PresetEdit
+            if (
+              editRecord.allowCustomTemplate !== undefined &&
+              editRecord.allowCustomTemplate !== current.preset.allowCustomTemplate &&
+              body?.confirmAllowCustomTemplate !== true
+            ) {
+              return sendJson(response, 400, {
+                error: '修改自定义方案开关（allowCustomTemplate）需要确认',
+                code: 'confirm-required',
+              })
+            }
+            const saved = savePresetEdit(presetId, editRecord)
+            if (!saved.ok) return sendJson(response, 400, { error: saved.errors.join('；'), errors: saved.errors })
+            const catalog = loadPresetCatalog()
+            return sendJson(response, 200, { ok: true, preset: saved.preset, presets: catalog.presets, diagnostics: catalog.diagnostics })
+          } catch (err) {
+            return sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+    disposers.push(
+      registerSecuredRoute(webServer, {
+        kind: 'exact',
+        path: '/dsh-workflow/presets/detail',
+        handler: async (request, response) => {
+          if (rejectNonPost(request, response)) return
+          const rejection = routeRejection(ctx, request)
+          if (rejection !== undefined) return rejectUntrusted(response, rejection)
+          try {
+            const body = (await readJsonBody(request, 16 * 1024)) as { presetId?: unknown } | undefined
+            const loaded = loadPresetById(typeof body?.presetId === 'string' ? body.presetId : undefined)
+            if (loaded.preset === undefined) return sendJson(response, 404, { error: loaded.error ?? 'preset not found' })
+            return sendJson(response, 200, {
+              ok: true,
+              preset: loaded.preset,
+              stages: loaded.preset.defaults.stages ?? [],
+              diagnostics: loaded.diagnostics,
+            })
+          } catch (err) {
+            return sendJson(response, 400, { error: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      }),
+    )
+
     // --- code route ---
     disposers.push(
       registerSecuredRoute(webServer, {
@@ -4684,6 +5626,10 @@ export function apply(ctx: Context) {
             const doc = body?.doc as WorkflowDocument | undefined
             if (!doc || typeof doc !== 'object' || !Array.isArray(doc.nodes) || !Array.isArray(doc.edges)) {
               return sendJson(response, 400, { error: 'doc must contain nodes[] and edges[]' })
+            }
+            const reviewGateErrors = validateReviewGateDocument(doc)
+            if (reviewGateErrors.length > 0) {
+              return sendJson(response, 400, { error: reviewGateErrors.join('；'), errors: reviewGateErrors })
             }
             const requested = typeof body?.id === 'string' ? body.id : ''
             const id = WORKFLOW_ID_PATTERN.test(requested) ? requested : newWorkflowId()
@@ -5504,12 +6450,20 @@ export function apply(ctx: Context) {
     // Record what this host can actually do (and prove the program runtime
     // works) without blocking activation.
     void writeHealthFile(ctx)
+    // Derived presets are runtime registrations; rebuild them for instances
+    // that already recorded one so their sessions stay resumable.
+    setTimeout(() => {
+      void rehydrateDerivedPresets(ctx).catch((error: unknown) => {
+        console.warn(`[dsh-workflow] derived preset rehydration failed: ${error instanceof Error ? error.message : String(error)}`)
+      })
+    }, 1000)
 
     return () => {
       if (scheduleTimer) clearTimeout(scheduleTimer)
       // Listener scripts are host-owned: kill them, keep their `enabled` flags.
       stopAllListeners()
       for (const dispose of disposers.splice(0)) dispose()
+      void disposeDerivedPresets()
     }
   })
 }

@@ -1,4 +1,4 @@
-import type { BlueprintResourceDef, EffectivePresetConfig, PresetDefinition, PresetResolution, ProjectBlueprint } from './reviewCatalog.js';
+import type { BlueprintResourceDef, DeveloperStage, EffectivePresetConfig, PresetDefinition, PresetResolution, ProjectBlueprint } from './reviewCatalog.js';
 export * from './reviewCatalog.js';
 /**
  * Merge node `presetOverrides` over the preset defaults and validate every
@@ -58,6 +58,8 @@ export declare function parseReviewResult(text: string): {
 /** Prompt wrapper used for the review node's pre-review call. */
 export declare function buildPreReviewPrompt(options: {
     nodePrompt: string;
+    stage?: DeveloperStage;
+    stagePrompt?: string;
     structuredCriteria?: Record<string, boolean>;
     resources?: BlueprintResourceDef[];
     resourceValues?: Record<string, string>;
@@ -76,52 +78,3 @@ export declare function buildFeedbackText(options: {
     comment?: string;
     blueprintRevision?: number;
 }): string;
-export interface GraphDocLike {
-    nodes: Array<{
-        id: string;
-        data?: {
-            kind?: string;
-            label?: string;
-        };
-    }>;
-    edges: Array<{
-        source: string;
-        target: string;
-        sourceHandle?: string;
-    }>;
-}
-/** Upstream chat nodes reachable from a review node, nearest first. */
-export declare function upstreamChatCandidates(doc: GraphDocLike, reviewNodeId: string): Array<{
-    id: string;
-    label: string;
-    kind: string;
-    distance: number;
-}>;
-/** Resolve the effective revert target (configured id or nearest upstream chat). */
-export declare function resolveRevertTargetNodeId(doc: GraphDocLike, reviewNodeId: string, configured?: string | null): {
-    ok: true;
-    targetId: string | null;
-} | {
-    ok: false;
-    error: string;
-};
-export interface ResourceLikeNode {
-    data?: {
-        useStructuredConfig?: boolean;
-        resources?: BlueprintResourceDef[];
-    };
-}
-/**
- * The requirement list an approval node checks: its own structured `resources`
- * when `useStructuredConfig` is on, else (or when empty) the upstream
- * blueprint's complete resource list.
- */
-export declare function reviewRequiredResources(node: ResourceLikeNode, upstreamBlueprint?: ProjectBlueprint | null): BlueprintResourceDef[];
-/** Normalize provided values ({secretRef} objects included) and list missing required keys. */
-export declare function normalizeProvidedResources(defs: BlueprintResourceDef[], values: Record<string, unknown>, existing?: Record<string, string>): {
-    errors: string[];
-    updated: Record<string, string>;
-    missing: string[];
-};
-/** Display-safe rendering of a stored resource value (secret refs never show plaintext). */
-export declare function maskResourceValue(def: BlueprintResourceDef, value: string | undefined): string;

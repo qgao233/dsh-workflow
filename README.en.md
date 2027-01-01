@@ -51,6 +51,8 @@ The top bar hosts the global workspace selector and the usage guide entry; the g
 | **Schedule** | Runs the complete workflow on a cron expression. |
 | **Listen** | Keeps an ESM JS process resident (host Node runtime); one stdout line fires one run. |
 | **Agent** | Calls a DSH sub-agent using the inherited model or a selected model route. |
+| **Chat** | Workbench node bound to workspace sessions, with multiple conversations, a node-level blueprint and stage catalog. |
+| **Review** | Quality gate: agent pre-review + human confirmation; pass goes downstream, revise injects feedback into the upstream chat node. |
 | **Code** (script) | Runs ESM JS on the host Node runtime, reads upstream input (`DSH_INPUT`) and returns stdout. |
 | **If** | Routes the workflow to `true` or `false` based on a truthy condition. |
 | **Switch** | Matches a value against cases and falls back to `default`. |
@@ -92,6 +94,19 @@ Script and agent nodes also support a failure policy: timeout, retry count and d
 - **Import / Export**: importing a definition requires an idle instance without data; importing instance data requires a matching definition fingerprint; both can also be imported as a full overwrite (name and workspace stay unchanged).
 - **List**: search (name / definition / current node), state filter, trigger source filter (manual / schedule / listen), start and end dates, pagination, multi-select; batch run and batch delete; run / stop / delete buttons are mutually exclusive by state, and instances containing schedule / listen nodes carry a visible badge.
 
+## Chat / Review nodes and the review gate
+
+- **Nodes**: the palette's Process group ships Chat and Review nodes. A workflow can hold any number of them and mix them with script, sub-agent, If/Switch, Loop/While and Output nodes. Chat and Review nodes pause the automatic walk until a session or human action occurs.
+- **Presets**: nodes select the `developer-mode` preset and may override its declared overridable defaults (system prompt, prompt append, skills, tools, allowed templates/end options, default resources, selection rules, stage prompts). Host-composition overrides are registered as a derived preset `developer-mode~<hash8>` and applied to newly created sessions; existing instances keep the `effectivePresetConfig` frozen at creation. Preset edits apply to new sessions only.
+- **Stage catalog**: the developer-mode preset ships triage/prd/design/scaffold/tech/dev/qa/acceptance stages. Nodes reference them by `stageKey`; prompts, artifact contracts, checklists, evidence requirements and rework policy are edited on the **Presets & Templates** page.
+- **Blueprints**: the chat workbench writes blueprints through `confirm_project_blueprint`. Without confirmation evidence the blueprint is `pending_confirmation`; it freezes only after the user confirms in the workbench or explicitly in chat (`confirmation: { kind: 'user-reply', evidence }`). Changes require re-confirmation and create a new revision; earlier versions stay in history. Custom blueprints are off by default (`allowCustomTemplate=false`) and enabling them on the presets page asks for confirmation.
+- **Review**: the approval node runs an agent pre-review (fixed JSON: verdict/summary/issues/missingResources/blueprintRevision). Only the human-confirmed pass/revise drives the flow. Revise injects structured feedback into the upstream chat session (nearest upstream chat by default, configurable via `revertTargetNodeId`) and is bounded by `maxRounds` (empty falls back to the stage's `rework.maxRounds`). Rounds store the pre-review, confirmation, blueprint revision/snapshot, feedback and timestamps.
+- **Resources**: structured mode configures criteria and a resource list. The workbench fills them per item (secrets are stored as references only); by default the approval node requires the upstream frozen blueprint's resources. Missing entries are reported in `preReview.missingResources`.
+- **Workbench**: multiple conversations (new, attach existing, set active, include/exclude from summary, remove). Attaching an existing session validates both workspace and preset: a base-preset session on a node with host-composition overrides prompts either to create a new session with the overrides or to keep the session and record `presetApplied: 'base-only'`. The instance inspector also shows the effective preset snapshot, derived preset, automatic-node output and events.
+- **Pending attention**: the **Instances** nav item carries a badge counting approvals waiting for human confirmation, blueprints pending confirmation, and rework / failed nodes; it refreshes every 30 seconds.
+- **Preset editor**: the **Presets & Templates** page edits templates, end options, resource lists, stage catalog, defaults, common policies and mode policy, persisted to `presets.json`, with a one-click restore to built-in defaults.
+- **Template**: `examples/example-review-gate.json` is a read-only Trigger → Chat → Review → Output example.
+
 ## Automations
 
 The automations page lists schedule and listen nodes from every instance together with their workflow, instance, and run state.
@@ -129,6 +144,7 @@ Everything lives under `$DSH_HOME/dsh-workflow/` (`~/.dsh` when `DSH_HOME` is un
 | `runs/<runId>.json` | One run record (graph snapshot, per-node results, final output) |
 | `settings.json` | Workspace and runner-session bindings, default workspace |
 | `health.json` | Host capability snapshot: route list, script runtime, model providers, workspaces, instance stats, and a real JS self-test |
+| `presets.json` | User overrides for the developer-mode preset (templates, end options, stage catalog, defaults, allowCustomTemplate) |
 | `requests.json` | Recent route decisions (useful for diagnosing 403s) |
 | `listeners.json` / `schedules.json` / `runs.json` | Legacy archives for workflow-level trigger sources |
 

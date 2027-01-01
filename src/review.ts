@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import type {
   BlueprintResource,
   BlueprintResourceDef,
+  DeveloperStage,
   EffectivePresetConfig,
   EndOption,
   EndRole,
@@ -47,8 +48,14 @@ export function resolvePreset(
   const errors: string[] = []
   const effective: EffectivePresetConfig = {
     presetId: base.id,
+    version: base.version ?? 1,
     allowCustomTemplate: base.allowCustomTemplate,
+    templates: JSON.parse(JSON.stringify(base.templates ?? [])) as ProjectTemplate[],
+    endOptions: JSON.parse(JSON.stringify(base.endOptions ?? [])) as EndOption[],
     ...JSON.parse(JSON.stringify(base.defaults)) as PresetDefaults,
+    stages: JSON.parse(JSON.stringify(base.defaults.stages ?? [])) as NonNullable<PresetDefaults['stages']>,
+    commonPolicies: [...(base.defaults.commonPolicies ?? [])],
+    modePolicy: JSON.parse(JSON.stringify(base.defaults.modePolicy ?? {})) as Record<string, string[]>,
   }
   const overriddenKeys: string[] = []
   const overrideRecord = overrides !== null && typeof overrides === 'object' && !Array.isArray(overrides)
@@ -74,16 +81,30 @@ export function resolvePreset(
 
   const hostOverrideKeys = overriddenKeys.filter((key) => HOST_COMPOSITION_KEYS.has(key))
   const stage = typeof stageKey === 'string' ? stageKey.trim() : ''
-  const needsDerived = hostOverrideKeys.length > 0 || (stage !== '' && Object.keys(effective.stagePromptOverrides ?? {}).length > 0)
+  if (stage !== '') {
+    const stageDef = effective.stages.find((item) => item.key === stage)
+    if (stageDef === undefined) {
+      errors.push(`未知阶段：${stage}（不在预设阶段目录中）`)
+    } else {
+      const override = effective.stagePromptOverrides?.[stage]
+      const prompt = typeof override === 'string' && override.trim() !== '' ? override.trim() : stageDef.prompt
+      effective.stageKey = stage
+      if (prompt.trim() !== '') effective.stagePrompt = prompt
+    }
+  }
+  const needsDerived = hostOverrideKeys.length > 0 || (effective.stagePrompt ?? '').trim() !== ''
   let derivedPresetId: string | undefined
   if (needsDerived) {
     const hashInput = {
       base: base.id,
+      version: base.version ?? 1,
       systemPrompt: effective.systemPrompt ?? '',
       promptAppend: effective.promptAppend ?? '',
       skills: effective.skills ?? [],
       tools: effective.tools ?? [],
+      commonPolicies: effective.commonPolicies ?? [],
       stageKey: stage,
+      stagePrompt: effective.stagePrompt ?? '',
       stagePromptOverrides: effective.stagePromptOverrides ?? {},
     }
     derivedPresetId = `${base.id}~${createHash('sha256').update(canonicalJson(hashInput)).digest('hex').slice(0, 8)}`
@@ -375,6 +396,8 @@ export function parseReviewResult(text: string): { ok: true; result: ReviewResul
 /** Prompt wrapper used for the review node's pre-review call. */
 export function buildPreReviewPrompt(options: {
   nodePrompt: string
+  stage?: DeveloperStage
+  stagePrompt?: string
   structuredCriteria?: Record<string, boolean>
   resources?: BlueprintResourceDef[]
   resourceValues?: Record<string, string>
@@ -385,6 +408,23 @@ export function buildPreReviewPrompt(options: {
 }): string {
   const lines: string[] = []
   if (options.nodePrompt.trim() !== '') lines.push(options.nodePrompt.trim())
+  if (options.stage !== undefined) {
+    lines.push(`阶段门禁：${options.stage.label}（角色：${options.stage.role}）`)
+    if ((options.stagePrompt ?? options.stage.prompt).trim() !== '') {
+      lines.push('阶段提示词：')
+      lines.push((options.stagePrompt ?? options.stage.prompt).trim())
+    }
+    if (options.stage.artifacts.length > 0) {
+      lines.push('阶段产物要求（缺失必需产物应判 revise）：' + options.stage.artifacts.map((art) => `${art.fileName}（${art.required ? '必需' : '可选'}）`).join('、'))
+    }
+    if (options.stage.checklist.length > 0) {
+      lines.push('阶段完成自检清单：')
+      options.stage.checklist.forEach((item, index) => lines.push(`${index + 1}. ${item}`))
+    }
+    if (options.stage.evidenceRequired === true) {
+      lines.push('本阶段要求交付证据块（实际运行命令/输出/产物路径/判据）；缺少证据或仅口头声称完成应判 revise。')
+    }
+  }
   const criteria = options.structuredCriteria ?? {}
   const enabled = Object.entries(criteria).filter(([, enabledFlag]) => enabledFlag).map(([key]) => key)
   if (enabled.length > 0) lines.push(`必须逐项检查的结构化标准：${enabled.join('、')}`)
@@ -449,145 +489,4 @@ export function buildFeedbackText(options: {
   if (options.comment !== undefined && options.comment.trim() !== '') lines.push(`确认意见：${options.comment.trim()}`)
   lines.push('请按以上意见修改，并在完成后重新提交评审。')
   return lines.join('\n')
-}
-
-/* --------------------------- revert-target lookup ------------------------- */
-
-export interface GraphDocLike {
-  nodes: Array<{ id: string; data?: { kind?: string; label?: string } }>
-  edges: Array<{ source: string; target: string; sourceHandle?: string }>
-}
-
-/** Upstream chat nodes reachable from a review node, nearest first. */
-export function upstreamChatCandidates(doc: GraphDocLike, reviewNodeId: string): Array<{ id: string; label: string; kind: string; distance: number }> {
-  const kindOf = new Map(doc.nodes.map((node) => [node.id, node.data?.kind ?? '']))
-  const labelOf = new Map(doc.nodes.map((node) => [node.id, node.data?.label ?? node.id]))
-  const incoming = new Map<string, string[]>()
-  for (const edge of doc.edges) {
-    const list = incoming.get(edge.target) ?? []
-    list.push(edge.source)
-    incoming.set(edge.target, list)
-  }
-  const visited = new Set<string>([reviewNodeId])
-  let frontier = [reviewNodeId]
-  const found: Array<{ id: string; label: string; kind: string; distance: number }> = []
-  let distance = 0
-  while (frontier.length > 0) {
-    distance += 1
-    const next: string[] = []
-    for (const id of frontier) {
-      for (const source of incoming.get(id) ?? []) {
-        if (visited.has(source)) continue
-        visited.add(source)
-        next.push(source)
-        if (kindOf.get(source) === 'chat') {
-          found.push({ id: source, label: labelOf.get(source) ?? source, kind: 'chat', distance })
-        }
-      }
-    }
-    frontier = next
-  }
-  return found.sort((a, b) => a.distance - b.distance)
-}
-
-/** Resolve the effective revert target (configured id or nearest upstream chat). */
-export function resolveRevertTargetNodeId(
-  doc: GraphDocLike,
-  reviewNodeId: string,
-  configured?: string | null,
-): { ok: true; targetId: string | null } | { ok: false; error: string } {
-  const candidates = upstreamChatCandidates(doc, reviewNodeId)
-  if (configured !== undefined && configured !== null && configured.trim() !== '') {
-    const match = candidates.find((item) => item.id === configured)
-    if (match === undefined) return { ok: false, error: `回退目标必须是可达的上游对话节点：${configured}` }
-    return { ok: true, targetId: match.id }
-  }
-  return { ok: true, targetId: candidates[0]?.id ?? null }
-}
-
-/* --------------------------- resource requirements ------------------------ */
-
-export interface ResourceLikeNode {
-  data?: { useStructuredConfig?: boolean; resources?: BlueprintResourceDef[] }
-}
-
-/**
- * The requirement list an approval node checks: its own structured `resources`
- * when `useStructuredConfig` is on, else (or when empty) the upstream
- * blueprint's complete resource list.
- */
-export function reviewRequiredResources(
-  node: ResourceLikeNode,
-  upstreamBlueprint?: ProjectBlueprint | null,
-): BlueprintResourceDef[] {
-  const configured = node.data?.resources ?? []
-  if (node.data?.useStructuredConfig === true && configured.length > 0) return configured
-  const fromBlueprint = upstreamBlueprint?.resources ?? []
-  return fromBlueprint.map((res) => ({
-    key: res.key,
-    label: res.label,
-    ...(res.required === undefined ? {} : { required: res.required }),
-    ...(res.description === undefined ? {} : { description: res.description }),
-    ...(res.kind === undefined ? {} : { kind: res.kind }),
-    ...(res.options === undefined ? {} : { options: res.options }),
-    ...(res.placeholder === undefined ? {} : { placeholder: res.placeholder }),
-    ...(res.group === undefined ? {} : { group: res.group }),
-  }))
-}
-
-function normalizeResourceInput(entry: unknown): string | undefined {
-  if (typeof entry === 'string') return entry.trim()
-  if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
-    const ref = (entry as Record<string, unknown>).secretRef
-    if (typeof ref === 'string') return ref.trim()
-  }
-  return undefined
-}
-
-/** Normalize provided values ({secretRef} objects included) and list missing required keys. */
-export function normalizeProvidedResources(
-  defs: BlueprintResourceDef[],
-  values: Record<string, unknown>,
-  existing: Record<string, string> = {},
-): { errors: string[]; updated: Record<string, string>; missing: string[] } {
-  const errors: string[] = []
-  const updated: Record<string, string> = { ...existing }
-  const defByKey = new Map(defs.map((def) => [def.key, def]))
-  for (const [key, raw] of Object.entries(values)) {
-    const def = defByKey.get(key)
-    if (def === undefined) {
-      errors.push(`资源项不在要求清单内：${key}`)
-      continue
-    }
-    const normalized = normalizeResourceInput(raw)
-    if (normalized === undefined) {
-      errors.push(`资源项 ${key} 的值格式无效`)
-      continue
-    }
-    if (normalized === '') continue
-    if (def.kind === 'secret-ref' && !normalized.toLowerCase().startsWith('secretref:')) {
-      updated[key] = `secretRef:${normalized}`
-    } else {
-      updated[key] = normalized
-    }
-    if (def.kind === 'choice' && def.options !== undefined && def.options.length > 0) {
-      const value = updated[key]!.replace(/^secretRef:/i, '')
-      if (!def.options.includes(value)) errors.push(`资源项 ${key} 必须是 ${def.options.join(' / ')} 之一`)
-    }
-  }
-  const missing = defs
-    .filter((def) => def.required === true)
-    .filter((def) => {
-      const value = updated[def.key]
-      return value === undefined || value.trim() === '' || value === 'secretRef:'
-    })
-    .map((def) => def.key)
-  return { errors, updated, missing }
-}
-
-/** Display-safe rendering of a stored resource value (secret refs never show plaintext). */
-export function maskResourceValue(def: BlueprintResourceDef, value: string | undefined): string {
-  if (value === undefined || value.trim() === '') return ''
-  if (def.kind === 'secret-ref' || value.toLowerCase().startsWith('secretref:')) return '（密钥引用已记录）'
-  return value
 }

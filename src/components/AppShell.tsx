@@ -19,6 +19,7 @@ import { InstanceDetailView } from './InstanceDetailView.js'
 import { AutomationView } from './AutomationView.js'
 import { RunsView } from './RunsView.js'
 import { HelpDoc } from './HelpDoc.js'
+import { PresetsView } from './PresetsView.js'
 import { DialogHost } from './Dialog.js'
 import { WorkspacePicker } from './WorkspacePicker.js'
 import { loadWorkflowFile } from './WorkflowLibrary.js'
@@ -57,12 +58,37 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
   const workspaceError = useWorkspaceStore((s) => s.error)
   const fetchWorkspaces = useWorkspaceStore((s) => s.fetchWorkspaces)
   const [showHelp, setShowHelp] = useState(false)
+  const [attentionCount, setAttentionCount] = useState(0)
 
   // Workspaces are where Agent nodes / sessions execute. The plugin-owned
   // default workspace (created/registered on the host) is selected by default.
   useEffect(() => {
     void fetchWorkspaces()
   }, [fetchWorkspaces])
+
+  // Poll for instances waiting on a human decision (approval / blueprint / failed node).
+  useEffect(() => {
+    let cancelled = false
+    const loadAttention = async (): Promise<void> => {
+      try {
+        const res = await fetch('/dsh-workflow/instances/attention', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        })
+        const data = (await res.json().catch(() => ({}))) as { count?: unknown }
+        if (!cancelled) setAttentionCount(typeof data.count === 'number' && Number.isFinite(data.count) ? data.count : 0)
+      } catch {
+        /* attention polling is best-effort */
+      }
+    }
+    void loadAttention()
+    const timer = window.setInterval(() => void loadAttention(), 30_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [])
 
   // Restore the last opened designer workflow after a reload.
   useEffect(() => {
@@ -123,6 +149,9 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
                 <item.Icon size={18} />
               </span>
               {!navCollapsed && <span className="wf-appnav__label">{item.label}</span>}
+              {item.key === 'instances' && attentionCount > 0 && (
+                <span className="wf-navbadge" title={tr("待处理提醒")}>{attentionCount}</span>
+              )}
             </button>
           ))}
         </nav>
@@ -137,17 +166,7 @@ export function AppShell({ onExit }: { onExit?: () => void }) {
           {view === 'instances' && (instanceId !== null ? <InstanceDetailView /> : <InstanceListView />)}
           {view === 'automation' && <AutomationView />}
           {view === 'runs' && <RunsView />}
-          {view === 'presets' && (
-            <div className="wf-apppage">
-              <div className="wf-apppage__head">
-                <div>
-                  <h1 className="wf-apppage__title">{tr("预设与模板")}</h1>
-                  <div className="wf-apppage__sub">{tr("预设、模板库与默认项管理将在后续阶段提供")}</div>
-                </div>
-              </div>
-              <div className="wf-appempty">{tr("当前阶段暂未开放预设编辑")}</div>
-            </div>
-          )}
+          {view === 'presets' && <PresetsView />}
         </main>
       </div>
 

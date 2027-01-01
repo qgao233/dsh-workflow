@@ -1,6 +1,6 @@
 # 对话工作流 + 评审门禁节点 设计确认稿
 
-> 状态：设计确认稿（待实施）
+> 状态：已实施（Phase 0–3 通用能力；基于通用能力的内置流程另见 04 文档）
 >
 > 依赖与实施顺序：本文档描述的对话节点、审批节点、蓝图、预审/人确认、资源要求等**通用能力**均构建在 **Instance 层**之上。**先实施 [`01-workflow-instance-design.md`](./01-workflow-instance-design.md) 的 Instance 层（Phase I-0～I-3），再实施本文档的业务阶段。** 基于这套通用逻辑构建的内置流程另见 [`04-builtin-workflow-design.md`](./04-builtin-workflow-design.md)（排在本档之后）。
 >

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "name": "对话评审门禁（模板）",
+  "description": "对话节点产出 → 审批节点 Agent 预审 + 人确认 → 通过进入输出；打回会回到对话节点返工。节点使用 developer-mode 预设的阶段目录（dev / qa），不包含任何运行时会话、蓝图或评审数据。",
+  "nodes": [
+    {
+      "id": "trigger-review-gate",
+      "type": "workflow",
+      "position": { "x": 40, "y": 220 },
+      "data": {
+        "kind": "trigger",
+        "label": "开始",
+        "text": "请描述本次要交付的需求"
+      },
+      "style": { "width": 124, "height": 124 }
+    },
+    {
+      "id": "chat-review-gate",
+      "type": "workflow",
+      "position": { "x": 300, "y": 180 },
+      "data": {
+        "kind": "chat",
+        "label": "对话 · 开发与交付",
+        "scene": "software-engineering",
+        "presetId": "developer-mode",
+        "stageKey": "dev"
+      },
+      "style": { "width": 264, "height": 240 }
+    },
+    {
+      "id": "review-review-gate",
+      "type": "workflow",
+      "position": { "x": 640, "y": 180 },
+      "data": {
+        "kind": "review",
+        "label": "审批 · QA 门禁",
+        "presetId": "developer-mode",
+        "stageKey": "qa",
+        "prompt": "依据阶段自检清单、产物契约与交付证据检查上游产出；有阻塞问题判 revise 并写清复现/检测命令与通过判据。",
+        "timeout": "120",
+        "onError": "stop",
+        "retries": "1",
+        "retryDelayMs": "1000",
+        "useStructuredConfig": true,
+        "criteria": {
+          "correctness": true,
+          "tests": true,
+          "deployability": true,
+          "blueprintConformance": true
+        },
+        "resources": [],
+        "revertTargetNodeId": "chat-review-gate",
+        "maxRounds": "2"
+      },
+      "style": { "width": 264, "height": 240 }
+    },
+    {
+      "id": "output-review-gate",
+      "type": "workflow",
+      "position": { "x": 980, "y": 220 },
+      "data": {
+        "kind": "output",
+        "label": "交付结果",
+        "template": "{{result}}"
+      },
+      "style": { "width": 124, "height": 124 }
+    }
+  ],
+  "edges": [
+    { "id": "e-trigger-chat", "source": "trigger-review-gate", "target": "chat-review-gate" },
+    { "id": "e-chat-review", "source": "chat-review-gate", "target": "review-review-gate" },
+    { "id": "e-review-output", "source": "review-review-gate", "target": "output-review-gate" }
+  ]
+}

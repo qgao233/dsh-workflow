@@ -132,6 +132,8 @@ export type WorkflowNodeData = {
   resources?: BlueprintResourceDef[]
   /** Review node: explicit revert target (upstream chat node id); empty = nearest upstream chat. */
   revertTargetNodeId?: string | null
+  /** Review node: maximum rework rounds before human pass/terminate (empty = stage policy or unlimited). */
+  maxRounds?: string
 }
 
 /** A canvas node with our typed data payload. */

@@ -51,6 +51,8 @@ DSH Workflow 是面向 [DeepSeek Harness（DSH）](https://github.com/deepseek-a
 | **Schedule**（定时） | 使用 Cron 表达式定时运行整个工作流。 |
 | **Listen**（监听） | 常驻 ESM JS 进程（宿主 Node 运行时），stdout 每一行触发一次工作流。 |
 | **Agent**（子智能体） | 调用 DSH 子智能体，可继承当前模型或指定模型路由。 |
+| **Chat**（对话） | 绑定工作区会话的节点工作台，支持多会话、节点级蓝图与阶段目录。 |
+| **Review**（审批） | 质量门禁：Agent 预审 + 人确认，通过进入下游，打回注入反馈到上游对话节点。 |
 | **Code**（脚本） | 以宿主 Node 运行时执行 ESM JS，读取上游输入（`DSH_INPUT`）并把 stdout 作为结果。 |
 | **If** | 根据真值将流程分发到 `true` 或 `false`。 |
 | **Switch** | 按值匹配 Case，未命中时进入 `default`。 |
@@ -92,6 +94,19 @@ console.log(JSON.stringify({ length: raw.length }))
 - **导入导出**：流程定义导入要求实例未运行且无数据；实例数据导入要求流程定义指纹一致；也可整体导入覆盖流程定义与运行数据（实例名称与工作区保持不变）。
 - **列表**：搜索（名称 / 流程定义 / 当前节点）、状态过滤、触发来源过滤（手动 / 定时 / 监听）、开始与结束日期、分页、多选；支持批量运行与批量删除，运行 / 停止 / 删除按钮按状态互斥显示，含定时 / 监听节点的实例有醒目标记。
 
+## 对话节点、审批节点与评审门禁
+
+- **节点**：画布「处理」组提供「对话」「审批」节点；可在同一流程中自由编排多个，并与脚本、子智能体、If/Switch、Loop/While、Output 混排。对话/审批节点会暂停自动执行并等待人工或会话操作。
+- **预设**：节点可选 `developer-mode` 预设并覆盖预设声明为可覆盖的默认项（系统提示词、追加提示词、skills、tools、可用模板/端选项、默认资源、选择规则、阶段提示词）。宿主组成类覆盖会注册为 `developer-mode~<hash8>` 派生预设并在新建会话时应用；已有实例按创建时冻结的 `effectivePresetConfig` 运行。修改预设后新建会话才会生效。
+- **阶段目录**：开发者模式预设内置 triage/prd/design/scaffold/tech/dev/qa/acceptance 阶段；节点通过 `stageKey` 引用，阶段提示词、产物契约、自检清单、证据要求与返工上限在 `预设与模板` 页面维护。
+- **蓝图**：对话节点工作台通过 `confirm_project_blueprint` 工具写入蓝图：无确认证据为待确认，用户在工作台点击确认或对话中明确确认（`confirmation: { kind: 'user-reply', evidence }`）才冻结；修改需重新确认并生成新 revision，历史版本可供回溯。自定义蓝图默认关闭（`allowCustomTemplate=false`），在预设页修改需二次确认。
+- **审批**：审批节点先由子智能体做预审（固定 JSON：verdict/summary/issues/missingResources/blueprintRevision），必须经过人确认（通过 / 打回）才驱动流程。打回会注入结构化反馈到上游对话会话（默认最近上游对话节点，可配置 `revertTargetNodeId`）；受 `maxRounds`（留空用阶段 `rework.maxRounds`）约束。评审轮次保存预审、人确认、蓝图 revision/快照、反馈与时间线。
+- **资源要求**：结构化模式可配置 criteria 与 resources 清单；工作台按项填写（密钥只记录引用），审批节点默认以上游冻结蓝图的 resources 为要求清单；缺失项进入 `preReview.missingResources`。
+- **工作台**：多会话列表（新建、绑定已有会话、切换当前、参与汇总/仅记录、移除）；绑定已有会话时校验工作区与预设（基础预设会话遇到节点宿主组成覆盖需选择新建会话应用覆盖，或明确继续使用原会话并记录 `presetApplied: 'base-only'`）。实例右侧面板展示生效预设快照、派生预设、节点输出与事件。
+- **待处理提醒**：左侧「实例」导航徽标统计等待人工处理的审批（预审已完成待确认）、待确认蓝图、需返工/失败节点，每 30 秒刷新。
+- **预设编辑器**：`预设与模板` 页面编辑模板库、端选项池、资源清单、阶段目录、默认项、公共约束与档位策略，保存到 `presets.json`；可一键恢复内置默认。
+- **示例**：`examples/example-review-gate.json` 提供「触发 → 对话 → 审批 → 输出」的只读模板。
+
 ## 自动化
 
 自动化页展示各流程实例中的定时 / 监听节点及其所属流程、实例与运行状态。
@@ -129,6 +144,7 @@ console.log(JSON.stringify({ length: raw.length }))
 | `runs/<runId>.json` | 单次运行记录（图快照、逐节点结果、最终输出） |
 | `settings.json` | 工作区与运行会话绑定、默认工作区 |
 | `health.json` | 宿主能力快照：路由清单、脚本运行时会话、模型提供方、工作区、实例统计与一次真实 JS 自检 |
+| `presets.json` | developer-mode 预设的用户覆盖（模板、端选项、阶段目录、默认项、allowCustomTemplate） |
 | `requests.json` | 最近的路由判定记录（排查 403 用） |
 | `listeners.json` / `schedules.json` / `runs.json` | 旧版工作流级触发源的兼容存档 |
 
